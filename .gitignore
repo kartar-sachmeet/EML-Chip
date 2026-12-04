@@ -1,0 +1,4 @@
+build/
+__pycache__/
+# Rendered layouts and exports (tens of MB, regenerated from the runs).
+layouts/

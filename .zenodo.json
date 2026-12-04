@@ -1,0 +1,23 @@
+{
+  "title": "EML-Chip: Compute-in-Memory, Complex EML-SIMT Multiprocessor, and Hybrid Ternary+EML Silicon",
+  "upload_type": "software",
+  "description": "Hardware RTL, combined-step SIMT compiler (emlc), and physics models for Exp-Minus-Log (EML) computing: (1) a 20 MHz GF180MCU Tiny Tapeout bfloat16 EML compute-in-memory macro, (2) a 4-lane complex e11m23 EML-SIMT multiprocessor and FPGA SoC with hardware INT8 shift-weight LUT dequantization, (3) a 0.280 mm2 GF180MCU hybrid hardwired-ternary + EML ASIC verified bit-exact on 500 MNIST images, and (4) subthreshold GF180MCU analog translinear and auto-zeroed EML models.",
+  "creators": [
+    {
+      "name": "Bhatia, Sachmeet Singh"
+    }
+  ],
+  "keywords": [
+    "EML operator",
+    "compute-in-memory",
+    "SIMT",
+    "GF180MCU",
+    "Tiny Tapeout",
+    "FPGA",
+    "analog computing",
+    "ternary neural network",
+    "Verilog"
+  ],
+  "license": "Apache-2.0",
+  "version": "0.1.0"
+}
