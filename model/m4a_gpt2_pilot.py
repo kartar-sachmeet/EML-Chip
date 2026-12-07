@@ -1,5 +1,13 @@
 """M4a Pilot: Real Pretrained OpenAI GPT-2 Small (124M) on WikiText-2 (ctx=1024, 8,192 tokens).
 
+Scope & Audit Caveat:
+  - This pilot quantizes the 12 Transformer blocks (69% of per-token MACs) while keeping the tied
+    vocabulary `lm_head` (`wte.weight`, 50,257 x 768, 31% of per-token MACs) in FP16, and evaluates
+    8,192 tokens (where small deltas like `-0.11%` are statistical noise, i.e., no measurable loss).
+  - For the full 32,768-token equal-bit-width benchmark with 100% of MACs (INCLUDING `lm_head`)
+    quantized against SmoothQuant, OCP MXINT8/MXFP8/MXFP4, GPTQ+AWQ INT4, and NVFP4, run:
+        python3 model/format_kill_test.py
+
 Pre-committed Pass/Fail Gates (locked before seeing results):
   - LNS16 / LogMul-Int32 (12b/16b) : <= +1.0% relative perplexity rise vs FP16
   - LNS8  (group_size=64)          : <= +2.0% relative perplexity rise vs FP16
@@ -289,6 +297,7 @@ def eval_wikitext_ppl(sd: dict[str, torch.Tensor], tokens: torch.Tensor, mode: s
 
 def main():
     print("=== M4a Pilot: Pretrained OpenAI GPT-2 Small (124M) on WikiText-2 (ctx=1024, 8,192 tokens) ===")
+    print("Note: Tied `lm_head` (31% of MACs) is FP16 here; see `model/format_kill_test.py` for 32k tokens w/ `lm_head` quantized.")
     print("Pre-committed Pass Gates: LNS16 / LogMul-12b <= +1.0% PPL | LNS8 (group=64) <= +2.0% PPL\n")
 
     sd = load_gpt2_weights()

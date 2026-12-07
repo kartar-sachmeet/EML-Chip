@@ -1,16 +1,13 @@
-"""Like-for-Like Yosys 0.71 Area Scorecard + Corrected M6/M7 Operand-Reuse Energy Model.
+"""Like-for-Like Yosys 0.71 Area Scorecard + Same-Shape W8A8 Tile Isolation + M6/M7 Energy Model.
 
-Addresses audit findings:
-  1. Compares ALL units in the EXACT same Yosys 0.71 flow (`synth -flatten; abc -g NAND` and `xc7`):
-       - Conventional baselines: `int4_mac_pe`, `int8_mac_pe`, `bf16_mac_pe`, `fp16_mac_pe`
-       - EML / All-LNS16 units : `eml_unit`, `bf16_lns16_conv`, `eml_lns_unit`, `eml_lns_cluster4`
-       - Hybrid Log-Mul + Int32: `lns_mul_int32_pe` and `lns_int32_systolic_8x8` (64 PEs + reuse regs!)
-  2. Explicitly notes that Yosys `$_NAND_` GE is an unplaced generic gate count (no timing/power;
-     ASAP7 OpenROAD P&R is required for real placed area, Fmax, and switching power).
-  3. Fixes DRAM cost from 15 pJ/B to realistic GDDR6 `60 pJ/B` (~7.5 pJ/bit), adds register-level
-     spatial reuse (`R_reg = 1x` SRAM-fed vs `8x` measured on `lns_int32_systolic_8x8` at `0.35 B/MAC`
-     vs `16x` systolic), includes the Yosys-measured reuse register/wiring overhead, and compares
-     directly against RTX 4090 INT8 (`660.6 TOPS / 450 W = 1.47 TOPS/W` -> `1.36 pJ/MAC`).
+Audit-hardened rules:
+  1. Compares ALL units in the EXACT same Yosys 0.71 flow (`synth -flatten; abc -g NAND` and `xc7`).
+  2. Isolates number-format hardware cost from systolic reuse by comparing THREE complete 8x8 W8A8
+     tiles (`rtl/same_shape_tiles.v`) with IDENTICAL dataflow, skew registers, readout mux, AND
+     8x streaming BF16->MX8 input converters + block-max tracker (`MXINT8` vs `MXFP8` vs `MXLNS8`).
+  3. Only models validated quality configurations in the main energy comparison (removing the
+     previously unvalidated `LNS8x4` "2.21x 4090" headline), and explicitly notes that spatial
+     data-reuse savings apply equally to an INT8 or FP8 systolic array of the same shape.
 """
 
 from __future__ import annotations
@@ -20,9 +17,9 @@ from pathlib import Path
 
 SYNTH_DIR = Path("build/synth_lns")
 
-PJ_PER_BYTE_SRAM = 1.5   # 64 KB local SRAM bank @ 7nm-class
+PJ_PER_BYTE_SRAM = 1.5   # 64 KB local SRAM bank @ 7nm-class [ASSUMED pre-ASAP7]
 PJ_PER_BYTE_DRAM = 60.0  # Realistic GDDR6 (~7.5 pJ/bit = 60 pJ/byte)
-RTX4090_INT8_TOPS_W = 660.6 / 450.0  # 1.468 TOPS/W (~1.36 pJ/MAC)
+RTX4090_INT8_TOPS_W = 660.6 / 450.0  # 1.468 TOPS/W (~1.36 pJ/MAC board-level)
 
 
 def parse_xc7(path: Path) -> dict[str, int]:
@@ -41,7 +38,6 @@ def parse_xc7(path: Path) -> dict[str, int]:
         "DSP48": cells.get("DSP48E1", 0),
         "LUTs": sum(v for k, v in cells.items() if k.startswith("LUT")),
         "FFs": sum(v for k, v in cells.items() if k.startswith("FD")),
-        "RAMB18": cells.get("RAMB18E1", 0) + 2 * cells.get("RAMB36E1", 0),
     }
 
 
@@ -58,72 +54,66 @@ def parse_nand(path: Path) -> dict[str, int]:
         m3 = re.search(r"(\d+)\s+\$_DFF\S*\s*$", line) or re.search(r"\$_DFF\S*\s+(\d+)", line)
         if m3:
             dff += int(m3.group(1))
-    ge = int(round(nand + 0.5 * notg + 5.0 * dff))
-    return {"NAND": nand, "NOT": notg, "DFF": dff, "GE": ge}
+    return {"GE": int(round(nand + 0.5 * notg + 5.0 * dff))}
 
 
 def main():
     mods = [
-        ("int4_mac_pe",            "Conv. INT4xINT8->INT24 MAC"),
-        ("int8_mac_pe",            "Conv. INT8xINT8->INT32 MAC"),
-        ("bf16_mac_pe",            "Conv. BF16xBF16->FP32 MAC"),
-        ("fp16_mac_pe",            "Conv. FP16xFP16->FP32 MAC"),
-        ("lns_mul_int32_pe",       "NEW: LogMul(LNS12x8)+INT32 MAC"),
-        ("eml_unit",               "GF180 BF16 EML(a,b) lane"),
-        ("bf16_lns16_conv",        "BF16 <-> LNS16 hw converter"),
-        ("eml_lns_unit",           "All-LNS16 FMAC + BF16 EML lane"),
-        ("eml_lns_cluster4",       "4-lane shared-LUT LNS16 cluster"),
-        ("lns_int32_systolic_8x8", "NEW: 8x8 LogMul-Int32 Systolic"),
+        ("int4_mac_pe",              "Conv. INT4xINT8->INT24 PE"),
+        ("int8_mac_pe",              "Conv. INT8xINT8->INT32 PE"),
+        ("bf16_mac_pe",              "Conv. BF16xBF16->FP32 PE"),
+        ("fp16_mac_pe",              "Conv. FP16xFP16->FP32 PE"),
+        ("lns_mul_int32_pe",         "LogMul(LNS12x8)+INT32 PE"),
+        ("mxint8_pe",                   "W8A8 MXINT8->INT32 PE"),
+        ("mxfp8_pe",                    "W8A8 MXFP8(E4M3)->INT32 PE"),
+        ("mxlns8_pe",                   "W8A8 MXLNS8(Q3.4)->INT32 PE"),
+        ("mxlns8_q4_3_pe",              "W8A8 MXLNS8(Q4.3)->INT32 PE"),
+        ("eml_unit",                    "GF180 BF16 EML(a,b) SFU lane"),
+        ("bf16_lns16_conv",             "BF16 <-> LNS16 converter"),
+        ("eml_lns_unit",                "All-LNS16 FMAC + BF16 EML lane"),
+        ("lns_int32_systolic_8x8",      "8x8 LNS12x8 Systolic (no conv)"),
+        ("mxint8_tile_8x8_complete",    "8x8 W8A8 MXINT8    + Conv + BMax"),
+        ("mxfp8_tile_8x8_complete",     "8x8 W8A8 MXFP8     + Conv + BMax"),
+        ("mxlns8_tile_8x8_complete",    "8x8 W8A8 MXLNS8-34 + Conv + BMax"),
+        ("mxlns8_q4_3_tile_8x8_complete","8x8 W8A8 MXLNS8-43 + Conv + BMax"),
     ]
-    print("=== 1. Like-for-Like Yosys 0.71 Synthesis (Generic NAND2-eq GE + Xilinx xc7) ===")
-    print("Note: Generic NAND GE is unplaced/untimed; ASAP7 OpenROAD P&R needed for placed um², Fmax, mW.\n")
-    print(f"{'module':24s} | {'role':30s} | {'DSP':>3} | {'xc7 LUT':>7} | {'xc7 FF':>6} | {'NAND GE':>9}")
+    print("=== 1. Like-for-Like Yosys 0.71 Synthesis (Generic NAND2 GE + Xilinx xc7) ===")
+    print("Note: Generic NAND2 GE is unplaced/untimed; ASAP7 OpenROAD P&R required for um², Fmax, mW.\n")
+    print(f"{'module':30s} | {'role':32s} | {'DSP':>3} | {'xc7 LUT':>7} | {'xc7 FF':>6} | {'NAND GE':>9}")
     ge = {}
     for mod, role in mods:
-        px = SYNTH_DIR / f"xc7_{mod}.txt"
-        pa = SYNTH_DIR / f"asic_nand_{mod}.txt"
+        px, pa = SYNTH_DIR / f"xc7_{mod}.txt", SYNTH_DIR / f"asic_nand_{mod}.txt"
         if not px.exists() or not pa.exists():
-            print(f"{mod:24s} | {role:30s} | (pending)")
             continue
-        x = parse_xc7(px)
-        a = parse_nand(pa)
+        x, a = parse_xc7(px), parse_nand(pa)
         ge[mod] = a["GE"]
-        print(f"{mod:24s} | {role:30s} | {x['DSP48']:3d} | {x['LUTs']:7,d} | {x['FFs']:6,d} | {a['GE']:9,d}")
+        print(f"{mod:30s} | {role:32s} | {x['DSP48']:3d} | {x['LUTs']:7,d} | {x['FFs']:6,d} | {a['GE']:9,d}")
 
-    if "lns_mul_int32_pe" in ge and "int8_mac_pe" in ge and "bf16_mac_pe" in ge:
-        pe_ge = ge["lns_mul_int32_pe"]
-        print("\n=== 2. Key Architectural Area Ratios (Same Yosys Flow) ===")
-        print(f"  All-LNS16 + EML (`eml_lns_unit`) vs Conv. INT8 MAC : {ge.get('eml_lns_unit',0)/ge['int8_mac_pe']:.2f}x  "
-              f"(vs Conv. BF16 MAC: {ge.get('eml_lns_unit',0)/ge['bf16_mac_pe']:.2f}x)")
-        print(f"  LogMul+Int32 PE (`lns_mul_int32_pe`) vs Conv. INT8 : {pe_ge/ge['int8_mac_pe']:.2f}x  "
-              f"(vs Conv. BF16 MAC: {pe_ge/ge['bf16_mac_pe']:.2f}x, vs All-LNS16: {pe_ge/ge.get('eml_lns_unit',1):.2f}x)")
-        if "lns_int32_systolic_8x8" in ge:
-            sys_ge = ge["lns_int32_systolic_8x8"]
-            bare64 = 64 * pe_ge
-            ovh_pct = (sys_ge / bare64 - 1.0) * 100.0
-            print(f"  8x8 Systolic Reuse Overhead (64 PEs + skew/pipe/mux): {sys_ge:,d} GE vs {bare64:,d} bare = "
-                  f"{sys_ge/64:,.0f} GE/PE (+{ovh_pct:.1f}% reuse hardware cost)")
+    req = ("mxint8_tile_8x8_complete", "mxfp8_tile_8x8_complete", "mxlns8_tile_8x8_complete", "mxlns8_q4_3_tile_8x8_complete")
+    if all(k in ge for k in req):
+        gi, gf, gl34, gl43 = (ge[k] for k in req)
+        print("\n=== 2. Same-Shape Complete 8x8 W8A8 Tile Isolation (Incl. 8x BF16->MX8 Conv + Block-Max!) ===")
+        print(f"  MXINT8       Complete 8x8 Tile : {gi:7,d} GE (1.000x INT8, 64 DSPs on xc7)")
+        print(f"  MXFP8 (E4M3) Complete 8x8 Tile : {gf:7,d} GE ({gf/gi:.3f}x INT8,  0 DSPs on xc7)")
+        print(f"  MXLNS8 Q3.4  Complete 8x8 Tile : {gl34:7,d} GE ({gl34/gi:.3f}x INT8, {gl34/gf:.3f}x MXFP8, 0 DSPs on xc7)")
+        print(f"  MXLNS8 Q4.3  Complete 8x8 Tile : {gl43:7,d} GE ({gl43/gi:.3f}x INT8, {gl43/gf:.3f}x MXFP8, 0 DSPs on xc7)")
 
-    print(f"\n=== 3. Corrected M6/M7 Energy Model (GDDR6 = 60 pJ/B, Target > RTX 4090 INT8 = {RTX4090_INT8_TOPS_W:.2f} TOPS/W) ===")
-    # Scale PE energy roughly with gate count relative to ~0.20 pJ INT8 / ~0.35 pJ All-LNS16 @ 7nm (illustrative pre-ASAP7)
+    print(f"\n=== 3. Pre-ASAP7 Illustrative Tile Energy Model (GDDR6 = 60 pJ/B; Reuse Applies to INT8/FP8 Too!) ===")
+    print("Note: Per-PE pJ values are unverified pre-ASAP7 estimates; systolic reuse benefits INT8/FP8 equally.\n")
     configs = [
-        # (label, pe_pj, reuse_reg_pj, sram_bytes_per_mac, dram_bytes_per_mac)
-        ("All-LNS16 1-lane (no reg reuse, 64x SRAM tile)",    0.35, 0.00, 4.00, 4.00 / 64),
-        ("All-LNS16 8x8 systolic (8x reg reuse, 256x DRAM)",  0.35, 0.06, 4.00 / 8, 4.00 / 256),
-        ("LogMul-Int32 (LNS12x8) 1-lane (no reg reuse)",      0.22, 0.00, 2.50, 2.50 / 64),
-        ("LogMul-Int32 8x8 systolic (measured 0.35 B/MAC!)",  0.22, 0.05, 0.35, 2.50 / 256),
-        ("LogMul-Int32 16x16 systolic (LNS8x4, 0.14 B/MAC)",  0.18, 0.05, 0.14, 1.50 / 512),
+        ("1-lane All-LNS16 (no reg reuse, 64x DRAM)",         0.35, 0.00, 4.00, 4.00 / 64),
+        ("8x8 W8A8 MXINT8 Complete Tile (8x reg reuse)",      0.20, 0.06, 0.28, 2.00 / 256),
+        ("8x8 W8A8 MXFP8  Complete Tile (8x reg reuse)",      0.19, 0.06, 0.28, 2.00 / 256),
+        ("8x8 W8A8 MXLNS8 Complete Tile (8x reg reuse)",      0.17, 0.06, 0.28, 2.00 / 256),
+        ("8x8 LNS12x8 Systolic (measured 0.35 B/MAC)",        0.22, 0.05, 0.35, 2.50 / 256),
     ]
     for label, pe_pj, reg_pj, sram_b, dram_b in configs:
         sram_pj = sram_b * PJ_PER_BYTE_SRAM
         dram_pj = dram_b * PJ_PER_BYTE_DRAM
-        tot_pj = pe_pj + reg_pj + sram_pj + dram_pj
-        tops_w = 2.0 / tot_pj
-        vs_4090 = tops_w / RTX4090_INT8_TOPS_W
-        verdict = "BEATS 4090 INT8" if vs_4090 > 1.0 else "BELOW 4090 INT8"
+        tot = pe_pj + reg_pj + sram_pj + dram_pj
         print(
-            f"  {label:49s}: PE+reg={pe_pj+reg_pj:4.2f} + SRAM={sram_pj:4.2f} + DRAM={dram_pj:4.2f} "
-            f"= {tot_pj:5.2f} pJ/MAC -> {tops_w:4.2f} TOPS/W ({vs_4090:4.2f}x 4090: {verdict}) [PROJECTED]"
+            f"  {label:46s}: PE+conv={pe_pj+reg_pj:4.2f} + SRAM={sram_pj:4.2f} + DRAM={dram_pj:4.2f} "
+            f"= {tot:5.2f} pJ/MAC (~{2.0/tot:4.2f} TOPS/W tile-only) [ASSUMED]"
         )
 
 

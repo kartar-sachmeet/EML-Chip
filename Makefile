@@ -6,7 +6,7 @@ GENERATED := $(BUILD)/eml_tables.v $(BUILD)/eml_constants.vh
 # iverilog and cocotb come from the wafer.space chip template's Nix shell, reused here.
 SIMULATION_SHELL := nix develop $(abspath ../hardwired-classifier/chip) --command
 
-.PHONY: all tables accuracy certify benchmark-verticals simulate-unit simulate-bf16-simd simulate-lns simulate-conv simulate-dot-demo simulate-systolic synthesize-lns tinytapeout-sources test-tinytapeout clean \
+.PHONY: all tables accuracy certify benchmark-verticals simulate-unit simulate-bf16-simd simulate-lns simulate-conv simulate-dot-demo simulate-systolic simulate-same-shape synthesize-lns tinytapeout-sources test-tinytapeout clean \
         lane-sources simulate-lane simulate-real-lane synthesize-real-lane simulate-mp simulate-soc simulate-hybrid-sm \
         simulate-cluster simulate-transformer-cluster synthesize-lane synthesize-mixed-mp simulate-hybrid synthesize-hybrid \
         simulate-bilinear synthesize-bilinear
@@ -78,7 +78,15 @@ simulate-systolic: $(BUILD)/lns/lns_int32_systolic_tb
 	$(SIMULATION_SHELL) vvp -n $< | tee $(BUILD)/lns/simulate_systolic.log
 	grep -q '^PASS' $(BUILD)/lns/simulate_systolic.log
 
-synthesize-lns: $(UNIT_RTL) $(GENERATED) rtl/bf16_lns16_conv.v rtl/eml_lns_unit.v rtl/eml_lns_cluster4.v rtl/baselines/mac_baselines.v rtl/lns_mul_int32_pe.v rtl/lns_int32_systolic_8x8.v $(BUILD)/lns/lns_unit_vectors.txt
+$(BUILD)/lns/same_shape_tiles_tb: sim/same_shape_tiles_tb.v rtl/same_shape_tiles.v
+	mkdir -p $(BUILD)/lns
+	$(SIMULATION_SHELL) iverilog -g2012 -o $@ sim/same_shape_tiles_tb.v rtl/same_shape_tiles.v
+
+simulate-same-shape: $(BUILD)/lns/same_shape_tiles_tb
+	$(SIMULATION_SHELL) vvp -n $< | tee $(BUILD)/lns/simulate_same_shape.log
+	grep -q '^PASS' $(BUILD)/lns/simulate_same_shape.log
+
+synthesize-lns: $(UNIT_RTL) $(GENERATED) rtl/bf16_lns16_conv.v rtl/eml_lns_unit.v rtl/eml_lns_cluster4.v rtl/baselines/mac_baselines.v rtl/lns_mul_int32_pe.v rtl/lns_int32_systolic_8x8.v rtl/same_shape_tiles.v $(BUILD)/lns/lns_unit_vectors.txt
 	mkdir -p $(BUILD)/synth_lns
 	for mod in int4_mac_pe int8_mac_pe bf16_mac_pe fp16_mac_pe; do \
 	    $(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/baselines/mac_baselines.v; synth_xilinx -family xc7 -top $${mod}; tee -o $(BUILD)/synth_lns/xc7_$${mod}.txt stat"; \
@@ -96,6 +104,10 @@ synthesize-lns: $(UNIT_RTL) $(GENERATED) rtl/bf16_lns16_conv.v rtl/eml_lns_unit.
 	$(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/bf16_lns16_conv.v; synth -top bf16_lns16_conv -flatten; abc -g NAND; tee -o $(BUILD)/synth_lns/asic_nand_bf16_lns16_conv.txt stat"
 	$(SIMULATION_SHELL) yosys -q -p "read_verilog -I$(BUILD) rtl/eml_lns_unit.v $(UNIT_RTL); synth -top eml_lns_unit -flatten; abc -g NAND; tee -o $(BUILD)/synth_lns/asic_nand_eml_lns_unit.txt stat"
 	$(SIMULATION_SHELL) yosys -q -p "read_verilog -I$(BUILD) rtl/eml_lns_cluster4.v rtl/eml_lns_unit.v rtl/bf16_lns16_conv.v $(UNIT_RTL); synth -top eml_lns_cluster4 -flatten; abc -g NAND; tee -o $(BUILD)/synth_lns/asic_nand_eml_lns_cluster4.txt stat"
+	for mod in mxint8_pe mxfp8_pe mxlns8_pe mxlns8_q4_3_pe mxint8_tile_8x8_complete mxfp8_tile_8x8_complete mxlns8_tile_8x8_complete mxlns8_q4_3_tile_8x8_complete; do \
+	    $(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/same_shape_tiles.v; synth_xilinx -family xc7 -top $${mod}; tee -o $(BUILD)/synth_lns/xc7_$${mod}.txt stat"; \
+	    $(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/same_shape_tiles.v; synth -top $${mod} -flatten; abc -g NAND; tee -o $(BUILD)/synth_lns/asic_nand_$${mod}.txt stat"; \
+	done
 	$(PYTHON) model/energy_area_model.py
 
 # Tiny Tapeout builds from its own repository, so sources, generated tables and the model

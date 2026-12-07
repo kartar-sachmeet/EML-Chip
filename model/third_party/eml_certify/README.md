@@ -1,7 +1,7 @@
 # Vendored `eml-certify` v1.1.0
 
 Verbatim vendored copy of `eml_certify.py` and `fp_certification.py` from
-`ExperimentEML` v1.1.0 (`EML-based Products/eml-certify/`).
+`ExperimentEML` v1.1.0 (`EML-based Products/eml-certify/`, Author: Sachmeet Singh Bhatia, License: Apache-2.0).
 
 Provides:
 - `certify_exhaustive_lowprec(..., dtype="bf16"|"fp16")` — visits every representable

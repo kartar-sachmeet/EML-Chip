@@ -24,6 +24,9 @@ jobs:
       - name: HybridTransformerLayer & piecewise activation certification
         run: python model/test_transformer_layer.py
       - name: Equal-footing roofline, EML-native & 6-workload LNS16 specialist suite
+        # Note: Heavy GPT-2 124M evaluations (`model/m4a_gpt2_pilot.py` and `model/format_kill_test.py`)
+        # require the 523 MB cached checkpoint (`build/m4a_cache/`) and multi-minute CPU runs, so they
+        # are intentionally excluded from per-push CI; run them offline per `HANDOFF_LINUX_EDA.md`.
         run: |
           python model/throughput_model.py
           python model/full_4090_benchmarks.py
@@ -50,6 +53,7 @@ jobs:
           make SIMULATION_SHELL= PYTHON=python simulate-conv
           make SIMULATION_SHELL= PYTHON=python simulate-dot-demo
           make SIMULATION_SHELL= PYTHON=python simulate-systolic
+          make SIMULATION_SHELL= PYTHON=python simulate-same-shape
           make SIMULATION_SHELL= PYTHON=python lane-sources
           make SIMULATION_SHELL= PYTHON=python simulate-lane
           make SIMULATION_SHELL= PYTHON=python simulate-real-lane
