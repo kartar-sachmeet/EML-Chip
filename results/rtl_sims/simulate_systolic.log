@@ -1,0 +1,3 @@
+SYSTOLIC 8x8 K=64: total_macs=4096 in 79 cycles (sustained=51.85 MAC/cyc = 81.0% util), SRAM=0.35 B/MAC
+PASS: 8x8 LogMul-Int32 systolic reuse tile verified (64/64 accumulators exact, 0 mismatches)
+sim/lns_int32_systolic_tb.v:165: $finish called at 863000 (1ps)

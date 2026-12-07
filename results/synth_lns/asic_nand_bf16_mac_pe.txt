@@ -1,0 +1,19 @@
+
+4. Printing statistics.
+
+=== bf16_mac_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     4900 wires
+     5343 wire bits
+       36 public wires
+      479 public wire bits
+        7 ports
+       68 port bits
+     3236 cells
+       32   $_DFFE_PN0P_
+     2338   $_NAND_
+      865   $_NOT_
+        1   $scopeinfo
+

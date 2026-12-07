@@ -1,0 +1,24 @@
+=== M4a Pilot: Pretrained OpenAI GPT-2 Small (124M) on WikiText-2 (ctx=1024, 8,192 tokens) ===
+Pre-committed Pass Gates: LNS16 / LogMul-12b <= +1.0% PPL | LNS8 (group=64) <= +2.0% PPL
+
+--- 1. Block-by-Block GPT-2 LayerNorm `(x - mean)` Cancellation Probe (1,024 WikiText-2 tokens) ---
+  Layer      |  |x-mean|<0.1% |  Pure-LNS16 LN cos |  BF16-Sub+LNS-RMS cos
+  L00.ln_1   |         0.002% |           0.999995 |              0.999995
+  L03.ln_1   |         0.002% |           0.999996 |              0.999996
+  L06.ln_1   |         0.001% |           0.999995 |              0.999996
+  L09.ln_1   |         0.002% |           0.999995 |              0.999995
+  L11.ln_1   |         0.003% |           0.999995 |              0.999995
+  Worst across all 12 layers: Pure-LNS16 cos=0.999995 vs BF16-Sub+LNS-RMS cos=0.999995
+
+--- 2. WikiText-2 Perplexity (8 x 1,024 = 8,192 tokens, OpenAI GPT-2 124M) ---
+  Mode                                                 |      PPL |  vs FP16 |   time | Gate / Convs
+  Baseline: FP32                                       |  32.3704 |    (ref) |   1.7s | 
+  Baseline: FP16 (0.0% ref)                            |  32.3719 |   +0.00% |   1.9s | 
+  Baseline: INT8 (per-ch wt / per-tok act)             |  32.5582 |   +0.58% |   2.2s | 
+  Baseline: INT4 (group-64 wt + BF16 act)              |  37.8660 |  +16.97% |   2.0s | 
+  Baseline: Ternary PTQ (group-64)                     | 264870.2123 | +818110.77% |   2.0s | 
+  All-LNS16 4-Way HW + Pure-LNS16 LayerNorm            |  32.4233 |   +0.16% | 361.8s | b2l=3787.5M, l2b=3636.5M
+  All-LNS16 4-Way HW + BF16-Sub LayerNorm              |  32.4039 |   +0.10% | 359.0s | PASS (<=1%) b2l=3328.2M, l2b=3328.2M
+  LogMul+Int32 (LNS12x12 g64) + BF16 EML               |  32.3849 |   +0.04% |  31.5s | PASS (<=1%)
+  LogMul+Int32 (LNS12xLNS8 g64) + BF16 EML [8x8 Tile]  |  32.3352 |   -0.11% |  31.7s | PASS (<=2%)
+  LogMul+Int32 (LNS12xLNS4 g64) + BF16 EML             |  35.7048 |  +10.30% |  31.7s | 

@@ -1,0 +1,36 @@
+=== 1. Like-for-Like Yosys 0.71 Synthesis (Generic NAND2 GE + Xilinx xc7) ===
+Note: Generic NAND2 GE is unplaced/untimed; ASAP7 OpenROAD P&R required for um², Fmax, mW.
+
+module                         | role                             | DSP | xc7 LUT | xc7 FF |   NAND GE
+int4_mac_pe                    | Conv. INT4xINT8->INT24 PE        |   1 |      24 |     24 |       629
+int8_mac_pe                    | Conv. INT8xINT8->INT32 PE        |   1 |      32 |     32 |     1,159
+bf16_mac_pe                    | Conv. BF16xBF16->FP32 PE         |   1 |     545 |     32 |     2,930
+fp16_mac_pe                    | Conv. FP16xFP16->FP32 PE         |   1 |     539 |     32 |     3,492
+lns_mul_int32_pe               | LogMul(LNS12x8)+INT32 PE         |   0 |     163 |     32 |     1,189
+mxint8_pe                      | W8A8 MXINT8->INT32 PE            |   1 |      32 |     32 |     1,159
+mxfp8_pe                       | W8A8 MXFP8(E4M3)->INT32 PE       |   0 |     143 |     32 |     1,030
+mxlns8_pe                      | W8A8 MXLNS8(Q3.4)->INT32 PE      |   0 |     120 |     32 |       968
+mxlns8_q4_3_pe                 | W8A8 MXLNS8(Q4.3)->INT32 PE      |   0 |     120 |     32 |     1,012
+eml_unit                       | GF180 BF16 EML(a,b) SFU lane     |   0 |     881 |    148 |     6,755
+bf16_lns16_conv                | BF16 <-> LNS16 converter         |   0 |     119 |     17 |       978
+eml_lns_unit                   | All-LNS16 FMAC + BF16 EML lane   |   0 |   1,421 |    313 |    11,476
+lns_int32_systolic_8x8         | 8x8 LNS12x8 Systolic (no conv)   |   0 |  11,448 |  3,455 |    96,003
+mxint8_tile_8x8_complete       | 8x8 W8A8 MXINT8    + Conv + BMax |  64 |   3,450 |  3,144 |    95,422
+mxfp8_tile_8x8_complete        | 8x8 W8A8 MXFP8     + Conv + BMax |   0 |  10,386 |  3,144 |    82,067
+mxlns8_tile_8x8_complete       | 8x8 W8A8 MXLNS8-34 + Conv + BMax |   0 |   9,066 |  3,144 |    79,128
+mxlns8_q4_3_tile_8x8_complete  | 8x8 W8A8 MXLNS8-43 + Conv + BMax |   0 |   9,034 |  3,144 |    79,720
+
+=== 2. Same-Shape Complete 8x8 W8A8 Tile Isolation (Incl. 8x BF16->MX8 Conv + Block-Max!) ===
+  MXINT8       Complete 8x8 Tile :  95,422 GE (1.000x INT8, 64 DSPs on xc7)
+  MXFP8 (E4M3) Complete 8x8 Tile :  82,067 GE (0.860x INT8,  0 DSPs on xc7)
+  MXLNS8 Q3.4  Complete 8x8 Tile :  79,128 GE (0.829x INT8, 0.964x MXFP8, 0 DSPs on xc7)
+  MXLNS8 Q4.3  Complete 8x8 Tile :  79,720 GE (0.835x INT8, 0.971x MXFP8, 0 DSPs on xc7)
+
+=== 3. Pre-ASAP7 Illustrative Tile Energy Model (GDDR6 = 60 pJ/B; Reuse Applies to INT8/FP8 Too!) ===
+Note: Per-PE pJ values are unverified pre-ASAP7 estimates; systolic reuse benefits INT8/FP8 equally.
+
+  1-lane All-LNS16 (no reg reuse, 64x DRAM)     : PE+conv=0.35 + SRAM=6.00 + DRAM=3.75 = 10.10 pJ/MAC (~0.20 TOPS/W tile-only) [ASSUMED]
+  8x8 W8A8 MXINT8 Complete Tile (8x reg reuse)  : PE+conv=0.26 + SRAM=0.42 + DRAM=0.47 =  1.15 pJ/MAC (~1.74 TOPS/W tile-only) [ASSUMED]
+  8x8 W8A8 MXFP8  Complete Tile (8x reg reuse)  : PE+conv=0.25 + SRAM=0.42 + DRAM=0.47 =  1.14 pJ/MAC (~1.76 TOPS/W tile-only) [ASSUMED]
+  8x8 W8A8 MXLNS8 Complete Tile (8x reg reuse)  : PE+conv=0.23 + SRAM=0.42 + DRAM=0.47 =  1.12 pJ/MAC (~1.79 TOPS/W tile-only) [ASSUMED]
+  8x8 LNS12x8 Systolic (measured 0.35 B/MAC)    : PE+conv=0.27 + SRAM=0.52 + DRAM=0.59 =  1.38 pJ/MAC (~1.45 TOPS/W tile-only) [ASSUMED]

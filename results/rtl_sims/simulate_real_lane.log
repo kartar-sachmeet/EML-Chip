@@ -1,0 +1,1 @@
+PASS: eml_real_lane checked 20000 vectors, latency=30 cycles (exact=19818, <=1ulp=20000, mismatches=0)

@@ -1,0 +1,23 @@
+
+8. Printing statistics.
+
+=== eml_lns_cluster4 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+    23231 wires
+    25555 wire bits
+      205 public wires
+     2078 public wire bits
+       14 ports
+      305 port bits
+    14313 cells
+       66   $_DFFE_PN0P_
+       30   $_DFF_PN0_
+      200   $_DFF_P_
+    10054   $_NAND_
+     3866   $_NOT_
+       86   $_SDFF_PP0_
+        3   $_SDFF_PP1_
+        8   $scopeinfo
+

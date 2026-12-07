@@ -1,0 +1,1 @@
+PASS: 4-SM hybrid_cluster (64 MACs/cyc + 16 EML lanes) ran 8192 AXI4-DMA MACs + 256 EML FastGELU outputs in 1093 cycles (0 mismatches)

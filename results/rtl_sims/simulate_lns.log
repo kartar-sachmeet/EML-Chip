@@ -1,0 +1,2 @@
+PASS: multiplierless 11.03-kbit bipartite eml_lns_unit (with FMAC) checked 21766 vectors (0 mismatches)
+sim/eml_lns_unit_tb.v:109: $finish called at 217765000 (1ps)

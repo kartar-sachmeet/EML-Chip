@@ -1,0 +1,2 @@
+PASS: bf16_lns16_conv exhaustively verified 131072 words (all 65536 bf16 + all 65536 LNS16, 0 mismatches)
+sim/bf16_lns16_conv_tb.v:81: $finish called at 1310755000 (1ps)

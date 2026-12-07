@@ -1,0 +1,4 @@
+OK K= 64 | result=0330 | cycles= 76 | stalls= 9 | sustained=0.842 MAC/cyc
+OK K=256 | result=013a | cycles=268 | stalls= 9 | sustained=0.955 MAC/cyc
+PASS: 4-way interleaved scheduled FMAC dot-product demo verified (0 mismatches)
+sim/eml_lns_dot_demo_tb.v:78: $finish called at 6706000 (1ps)

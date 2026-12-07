@@ -1,0 +1,27 @@
+
+3. Printing statistics.
+
+=== mxfp8_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      274 wires
+      524 wire bits
+       13 public wires
+       68 public wire bits
+        7 ports
+       52 port bits
+      251 cells
+        1   BUFG
+       18   CARRY4
+       32   FDCE
+       20   IBUF
+        4   INV
+       29   LUT2
+       19   LUT3
+       72   LUT4
+       15   LUT5
+        8   LUT6
+        1   MUXF7
+       32   OBUF
+

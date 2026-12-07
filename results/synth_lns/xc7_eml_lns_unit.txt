@@ -1,0 +1,185 @@
+
+5. Printing statistics.
+
+=== eml_exp2_table ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       91 wires
+      281 wire bits
+        2 public wires
+       20 public wire bits
+        2 ports
+       20 port bits
+      159 cells
+       11   LUT2
+        2   LUT3
+       10   LUT4
+       34   LUT5
+       78   LUT6
+       17   MUXF7
+        7   MUXF8
+
+=== eml_exp_product ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       88 wires
+      117 wire bits
+        2 public wires
+       26 public wire bits
+        2 ports
+       26 port bits
+      104 cells
+        1   LUT2
+        1   LUT3
+        2   LUT5
+       58   LUT6
+       28   MUXF7
+       14   MUXF8
+
+=== eml_ln_exponent_high ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        2 wires
+       28 wire bits
+        2 public wires
+       28 public wire bits
+        2 ports
+       28 port bits
+       19 cells
+        2   INV
+        1   LUT2
+        1   LUT3
+       15   LUT4
+
+=== eml_ln_exponent_low ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        2 wires
+       24 wire bits
+        2 public wires
+       24 public wire bits
+        2 ports
+       24 port bits
+       15 cells
+        2   LUT2
+        3   LUT3
+       10   LUT4
+
+=== eml_ln_fraction ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       60 wires
+       97 wire bits
+        2 public wires
+       39 public wire bits
+        2 ports
+       39 port bits
+       89 cells
+        1   LUT5
+       59   LUT6
+       29   MUXF7
+
+=== eml_lns_unit ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      962 wires
+     1950 wire bits
+       39 public wires
+      287 public wire bits
+       10 ports
+       72 port bits
+      940 cells
+        1   BUFG
+       51   CARRY4
+        3   FDCE
+      161   FDRE
+        1   FDSE
+       54   IBUF
+        4   INV
+      136   LUT2
+      109   LUT3
+       58   LUT4
+       90   LUT5
+      149   LUT6
+       78   MUXF7
+       27   MUXF8
+       18   OBUF
+        1 submodules
+        1   eml_unit
+
+=== eml_unit ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      989 wires
+     2309 wire bits
+       48 public wires
+      420 public wire bits
+        8 ports
+       53 port bits
+      870 cells
+       59   CARRY4
+        3   FDCE
+      143   FDRE
+        2   FDSE
+       73   INV
+       77   LUT2
+      197   LUT3
+      102   LUT4
+      155   LUT5
+       59   LUT6
+        5 submodules
+        1   eml_exp2_table
+        1   eml_exp_product
+        1   eml_ln_exponent_high
+        1   eml_ln_exponent_low
+        1   eml_ln_fraction
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+     2196 eml_lns_unit
+      870 eml_unit
+      159   eml_exp2_table
+      104   eml_exp_product
+       19   eml_ln_exponent_high
+       15   eml_ln_exponent_low
+       89   eml_ln_fraction
+
+        +----------Count including submodules.
+        | 
+     2194 wires
+     4806 wire bits
+       97 public wires
+      844 public wire bits
+       28 ports
+      262 port bits
+        - memories
+        - memory bits
+        - processes
+     2196 cells
+        1   BUFG
+      110   CARRY4
+        6   FDCE
+      304   FDRE
+        3   FDSE
+       54   IBUF
+       79   INV
+      228   LUT2
+      313   LUT3
+      195   LUT4
+      282   LUT5
+      403   LUT6
+      152   MUXF7
+       48   MUXF8
+       18   OBUF
+        1 submodules
+        1   eml_unit
+

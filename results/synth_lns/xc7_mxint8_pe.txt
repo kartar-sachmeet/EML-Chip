@@ -1,0 +1,22 @@
+
+3. Printing statistics.
+
+=== mxint8_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      246 wires
+      324 wire bits
+        7 public wires
+       52 public wire bits
+        7 ports
+       52 port bits
+      119 cells
+        1   BUFG
+        1   DSP48E1
+       32   FDCE
+       20   IBUF
+        1   INV
+       32   LUT4
+       32   OBUF
+

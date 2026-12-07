@@ -1,0 +1,25 @@
+=== Specialist EML + Bias-Optimized 11.03-kbit Bipartite LNS16 Suite (REAL HW Converters) ===
+
+1. Attention Softmax (8 x 2048, GF180 bf16 EML + RNE bipartite LNS16 + REAL hw converter):
+     flat   (std=0.5) | max|Δp|=1.0579e-05 | L1=3.0745e-03 | max|sum-1|=2.4214e-03 | gen_KL=7.5267e-06
+     normal (std=2.5) | max|Δp|=3.5056e-04 | L1=4.2123e-03 | max|sum-1|=2.3776e-03 | gen_KL=1.7256e-05
+     peaked (std=6.0) | max|Δp|=2.7647e-03 | L1=2.6866e-03 | max|sum-1|=3.0490e-03 | gen_KL=7.1603e-06
+     Hardware converter calls: b2l=49,152, l2b=49,152
+2. HMM Forward (T=128, S=32)        | LL ref = -442.7888, EML = -442.8087 | rel_err = 4.5006e-05
+3. Black-Scholes (4,096 options)    | mean = $24.23 | hw MAE = $0.112 | total MAE = $0.536 (mixed EML+FP32)
+4. Volume Rendering (1024x128 rays) | naive bf16 = 37.49 dB (fails 40dB) | small-od guard = 52.25 dB (PASSES >=40 dB; cumsum/blend FP32)
+5. Audio Denoiser (16kHz STFT)      | Noisy =  3.0 dB -> FP32 = 13.0 dB | EML+LNS16 4-way NN = 13.0 dB (ΔSNR = -0.00 dB; STFT/iSTFT/mask* FP32)
+6a. Bias-Optimized Bipartite LNS16 (11.03 kbit LUT) — Tree vs 4-Way HW vs Sequential:
+     K=  64 | TREE: 1.516e-03 (0.999999) | 4-WAY HW: 2.074e-03 (0.999998) | SEQ: 2.820e-03 (0.999996)
+     K= 256 | TREE: 2.204e-03 (0.999998) | 4-WAY HW: 3.193e-03 (0.999995) | SEQ: 7.009e-03 (0.999982)
+     K=1024 | TREE: 1.835e-03 (0.999998) | 4-WAY HW: 5.875e-03 (0.999983) | SEQ: 7.839e-03 (0.999973)
+     K=4096 | TREE: 2.700e-03 (0.999996) | 4-WAY HW: 9.866e-03 (0.999955) | SEQ: 2.528e-02 (0.999687)
+     Pure-PyTorch fast int32 matmul (16x256 @ 256x32): 4.6 ms | max|PT - NP| = 1.91e-06 (1 FP32 ULP)
+6b. Full-LNS 2-Layer Char-LM (small toy model; REAL hw bf16<->LNS16 converters at every boundary):
+     FP32 baseline:                       PPL = 15.7021
+     Same ckpt -> naive PTQ ternary:      PPL = 19.3793 (ΔPPL = +3.6772)
+     Same ckpt -> Full LNS+EML (TREE):    PPL = 15.7070 (ΔPPL = +0.0049)
+     Same ckpt -> Full LNS+EML (4-WAY):   PPL = 15.7092 (ΔPPL = +0.0071) [hw convs: b2l=7,188,496, l2b=5,928,960]
+     Same ckpt -> Full LNS+EML (SEQ):     PPL = 15.7066 (ΔPPL = +0.0045)
+
+PASS: all strict softmax, converter, 4-way schedule, and M3 stress-test gates passed

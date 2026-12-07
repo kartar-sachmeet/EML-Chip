@@ -1,0 +1,19 @@
+=== Equal-Bit-Width Format Kill-Test: OpenAI GPT-2 (124M), 32,768 WikiText-2 Tokens ===
+100% of linear layers INCLUDING `lm_head` (50,257x768, 31% MACs) and `QK^T`/`AV` are quantized!
+Calibration: 2 x 1,024 = 2,048 full-context tokens strictly disjoint from the 32,768 test tokens.
+
+  Format (100% MACs quantized incl. lm_head & BMM)           |  32k PPL |  vs FP16 | Top1 Acc |   Time
+  ------------------------------------------------------------------------------------------------------
+  Reference : FP16 (all layers incl. lm_head)                |  31.3031 |   +0.00% |   38.20% |   7.9s
+  W8A8      : FP8 E4M3 (per-ch W / per-tok A, 4090 native)   |  64.4259 | +105.81% |   32.32% |   9.8s
+  W8A8      : SmoothQuant INT8 (alpha=0.5, 2k-tok calib)     |  32.0844 |   +2.50% |   37.80% |   9.0s
+  W8A8      : OCP MXINT8 (block=32, E8M0 shared scale)       |  34.5251 |  +10.29% |   37.11% |   9.7s
+  W8A8      : OCP MXFP8 E4M3 (block=32, E8M0 shared scale)   |  32.9775 |   +5.35% |   37.82% |  10.4s
+  W8A8      : MXLNS8 Q3.4 (block=32, 16-entry LUT + EML)     |  38.4072 |  +22.69% |   35.75% |  27.1s
+  W8A8      : MXLNS8 Q4.3 (block=32, 8-entry LUT, FP32 NL)   |  32.8987 |   +5.10% |   37.97% |  20.5s
+  W8A8      : MXLNS8 Q4.3 (block=32, 8-entry LUT + BF16 EML) |  32.9311 |   +5.20% |   37.89% |  27.7s
+  W4A8      : GPTQ+AWQ INT4 (block=32, FP16 sc) x MXFP8 A    |  34.9234 |  +11.57% |   36.87% |  31.1s
+  W4A8      : AWQ OCP MXFP4 E2M1 (block=32, E8M0) x MXFP8 A  |  43.4876 |  +38.92% |   34.41% |  13.1s
+  W4A8      : AWQ MXLNS4 (block=32, E8M0) x MXLNS8-Q4.3 A    |  95.0372 | +203.60% |   26.80% |  30.7s
+  W4A8 (b16): AWQ NVFP4 E2M1 (block=16, FP8 sc) x MXFP8 A    |  35.6015 |  +13.73% |   37.15% |  12.5s
+  W4A8 (b16): AWQ NVLNS4 (block=16, FP8 sc) x MXLNS8-Q4.3 A  |  35.6976 |  +14.04% |   36.85% |  31.1s

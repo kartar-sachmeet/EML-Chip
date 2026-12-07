@@ -1,0 +1,1 @@
+PASS: 4-SM autonomous hybrid_transformer_cluster (256 MACs/cyc, 8 complex + 8 real EML lanes, ping-pong SRAM, AXI4 R/W) ran 4 layers, 49152 MACs, 1024 DRAM writebacks in 3340 cycles (96 DMA/compute overlap cycles, 0 mismatches)

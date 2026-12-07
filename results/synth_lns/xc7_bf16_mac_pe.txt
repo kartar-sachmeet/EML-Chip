@@ -1,0 +1,79 @@
+
+3. Printing statistics.
+
+=== $paramod$16ef253df84ae2d0e9997d39243444e48529ab79\fp_to_fp32_mac_core ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      788 wires
+     1824 wire bits
+       13 public wires
+      100 public wire bits
+        7 ports
+       68 port bits
+      661 cells
+       37   CARRY4
+        1   DSP48E1
+       32   FDCE
+        7   INV
+      100   LUT2
+      106   LUT3
+       97   LUT4
+      114   LUT5
+      128   LUT6
+       27   MUXF7
+       12   MUXF8
+
+=== bf16_mac_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       76 wires
+      137 wire bits
+        7 public wires
+       68 public wire bits
+        7 ports
+       68 port bits
+       69 cells
+        1   BUFG
+       36   IBUF
+       32   OBUF
+        1 submodules
+        1   $paramod$16ef253df84ae2d0e9997d39243444e48529ab79\fp_to_fp32_mac_core
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+      730 bf16_mac_pe
+      661 $paramod$16ef253df84ae2d0e9997d39243444e48529ab79\fp_to_fp32_mac_core
+
+        +----------Count including submodules.
+        | 
+      864 wires
+     1961 wire bits
+       20 public wires
+      168 public wire bits
+       14 ports
+      136 port bits
+        - memories
+        - memory bits
+        - processes
+      730 cells
+        1   BUFG
+       37   CARRY4
+        1   DSP48E1
+       32   FDCE
+       36   IBUF
+        7   INV
+      100   LUT2
+      106   LUT3
+       97   LUT4
+      114   LUT5
+      128   LUT6
+       27   MUXF7
+       12   MUXF8
+       32   OBUF
+        1 submodules
+        1   $paramod$16ef253df84ae2d0e9997d39243444e48529ab79\fp_to_fp32_mac_core
+

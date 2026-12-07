@@ -1,0 +1,2 @@
+PASS: All 4 complete 8x8 W8A8 tiles (MXINT8, MXFP8, MXLNS8 Q3.4, MXLNS8 Q4.3) + BF16->MX8 converters + E8M0 block-max verified (256/256 accumulators exact, 0 mismatches)
+sim/same_shape_tiles_tb.v:335: $finish called at 543000 (1ps)

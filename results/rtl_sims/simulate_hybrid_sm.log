@@ -1,0 +1,1 @@
+PASS: hybrid_sm executed 2048 Ternary/INT4 MACs + 64-thread EML FastGELU (883 EML cycles, 64 outputs, 0 mismatches)

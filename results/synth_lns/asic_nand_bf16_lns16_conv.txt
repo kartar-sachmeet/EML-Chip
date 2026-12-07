@@ -1,0 +1,18 @@
+
+4. Printing statistics.
+
+=== bf16_lns16_conv ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     1787 wires
+     1872 wire bits
+       14 public wires
+       84 public wire bits
+        7 ports
+       37 port bits
+     1056 cells
+       17   $_DFF_PN0_
+      747   $_NAND_
+      292   $_NOT_
+

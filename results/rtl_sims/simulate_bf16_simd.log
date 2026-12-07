@@ -1,0 +1,2 @@
+PASS: 16-lane multiplierless eml_bf16_simd checked 65536 vector lanes (4096 batches, 0 mismatches)
+sim/eml_bf16_simd_tb.v:109: $finish called at 41065000 (1ps)

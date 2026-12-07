@@ -1,0 +1,68 @@
+=== 1. Equal-Footing LLM Decode Roofline (Weights + KV Cache, Identical 45% BW Eff.) ===
+Note: All target ASIC numbers are [PROJECTED]. RTX 4090 specs are [PUBLISHED] evaluated
+      under the EXACT SAME formula (including 4090 running INT4 and 2-bit ternary!).
+
+Llama-3 8B (ctx 2k) | INT4 (0.5 B/wt) | batch=1 (weights=3.49 GB, KV=0.27 GB)
+  Chip                               |  100% ceil |   45% real |   tok/J | VRAM fit
+  NVIDIA RTX 4090 (reference)        |   268.2 t/s |   120.7 t/s |    0.27 | YES (24GB)
+  EML-Hybrid Target (GDDR6 256b)     |   136.2 t/s |    61.3 t/s |    0.61 | YES (16GB)
+  EML-Hybrid Target (GDDR7 256b)     |   238.4 t/s |   107.3 t/s |    0.89 | YES (24GB)
+
+Llama-3 8B (ctx 2k) | 2-bit Ternary (0.25 B/wt) | batch=1 (weights=1.74 GB, KV=0.27 GB)
+  Chip                               |  100% ceil |   45% real |   tok/J | VRAM fit
+  NVIDIA RTX 4090 (reference)        |   500.7 t/s |   225.3 t/s |    0.50 | YES (24GB)
+  EML-Hybrid Target (GDDR6 256b)     |   254.3 t/s |   114.4 t/s |    1.14 | YES (16GB)
+  EML-Hybrid Target (GDDR7 256b)     |   445.0 t/s |   200.3 t/s |    1.67 | YES (24GB)
+
+Llama-3 8B (ctx 32k) | 2-bit Ternary (0.25 B/wt) | batch=1 (weights=1.74 GB, KV=4.29 GB)
+  Chip                               |  100% ceil |   45% real |   tok/J | VRAM fit
+  NVIDIA RTX 4090 (reference)        |   166.9 t/s |    75.1 t/s |    0.17 | YES (24GB)
+  EML-Hybrid Target (GDDR6 256b)     |    84.8 t/s |    38.1 t/s |    0.38 | YES (16GB)
+  EML-Hybrid Target (GDDR7 256b)     |   148.3 t/s |    66.8 t/s |    0.56 | YES (24GB)
+
+BitNet b1.58 2B4T-class (ctx 2k) | Native 2b Ternary | batch=1 (weights=0.52 GB, KV=0.16 GB)
+  Chip                               |  100% ceil |   45% real |   tok/J | VRAM fit
+  NVIDIA RTX 4090 (reference)        |  1486.1 t/s |   668.7 t/s |    1.49 | YES (24GB)
+  EML-Hybrid Target (GDDR6 256b)     |   754.8 t/s |   339.7 t/s |    3.40 | YES (16GB)
+  EML-Hybrid Target (GDDR7 256b)     |  1321.0 t/s |   594.4 t/s |    4.95 | YES (24GB)
+
+Llama-3 70B (ctx 2k, 2-card) | INT4 (0.5 B/wt, 2x 24GB) | batch=1 (weights=34.23 GB, KV=0.67 GB)
+  Chip                               |  100% ceil |   45% real |   tok/J | VRAM fit
+  NVIDIA RTX 4090 (reference)        |    57.8 t/s |    26.0 t/s |    0.03 | YES (48GB)
+  EML-Hybrid Target (GDDR6 256b)     |    29.3 t/s |    13.2 t/s |    0.07 | NO (32GB)
+  EML-Hybrid Target (GDDR7 256b)     |    51.4 t/s |    23.1 t/s |    0.10 | YES (48GB)
+
+=== 2. Where EML Actually Wins: Transcendental / SFU Throughput [PROJECTED] ===
+On GEMM-heavy LLMs, memory bandwidth and Tensor Cores win (4090 leads raw tok/s on equal terms).
+Where EML wins is SFU/exp/ln density per watt & mm² — ESPECIALLY with multiplierless real bf16 lanes:
+
+  Chip                                               |   Peak SFU/EML |    SFU ops/W | Provenance
+  NVIDIA RTX 4090 (reference)                        |      5.16 T/s |     11.5 G/W | [MEASURED/PUBLISHED]
+  EML-Hybrid Target (GDDR6 256b)                     |      2.05 T/s |     20.5 G/W | [PROJECTED]
+  Multiplierless Real-EML Array (16k bf16 lanes @ 1.5 GHz) |     24.58 T/s |    327.7 G/W | [PROJECTED]
+
+=== 3. Scientific & 3DGS Roofline (45% Sustained BW Eff., [PROJECTED]) ===
+
+Quantum Trotter EML-5S (20q TFIM, 11 layers): 225.44 M gates, 16.78 MB (AI=13.44 g/B)
+  Note: 8.84x lower spectral err vs Suzuki-4 [PROJECTED from eml-integrators]
+    NVIDIA RTX 4090 (reference)                        ->  22892.4 steps/s (compute(SFU))
+    EML-Hybrid Target (GDDR6 256b)                     ->   9084.3 steps/s (compute(SFU))
+    Multiplierless Real-EML Array (16k bf16 lanes @ 1.5 GHz) ->  13732.9 steps/s (memory(45%))
+
+Symplectic MD / MLIP EML-5S (4,096 particles): 1.31 M gates, 0.20 MB (AI=6.67 g/B)
+  Note: 6.69e-6 RMS energy err vs 5.31e-5 Suzuki-4 [PROJECTED]
+    NVIDIA RTX 4090 (reference)                        -> 2307128.9 steps/s (memory(45%))
+    EML-Hybrid Target (GDDR6 256b)                     -> 1171875.0 steps/s (memory(45%))
+    Multiplierless Real-EML Array (16k bf16 lanes @ 1.5 GHz) -> 1171875.0 steps/s (memory(45%))
+
+Stiff 20D HMC EML-5S (20-stage trajectory): 1.35 M gates, 0.33 MB (AI=4.11 g/B)
+  Note: 99.5-100% accept, 2.17x lower |dH| vs Verlet [PROJECTED]
+    NVIDIA RTX 4090 (reference)                        -> 1384277.3 steps/s (memory(45%))
+    EML-Hybrid Target (GDDR6 256b)                     -> 703125.0 steps/s (memory(45%))
+    Multiplierless Real-EML Array (16k bf16 lanes @ 1.5 GHz) -> 703125.0 steps/s (memory(45%))
+
+3D Gaussian Splatting (4K, 100M splat-pixel evals): 100.00 M gates, 600.00 MB (AI=0.17 g/B)
+  Note: 1-gate multiplierless bf16 exp (0.68 ULP certified [MEASURED])
+    NVIDIA RTX 4090 (reference)                        ->    756.0 steps/s (memory(45%))
+    EML-Hybrid Target (GDDR6 256b)                     ->    384.0 steps/s (memory(45%))
+    Multiplierless Real-EML Array (16k bf16 lanes @ 1.5 GHz) ->    384.0 steps/s (memory(45%))

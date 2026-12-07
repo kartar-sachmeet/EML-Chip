@@ -1,0 +1,22 @@
+
+5. Printing statistics.
+
+=== eml_unit ===
+
+        +----------Local Count, excluding submodules.
+        | 
+    11696 wires
+    12682 wire bits
+       86 public wires
+      949 public wire bits
+        8 ports
+       53 port bits
+     7386 cells
+        3   $_DFF_PN0_
+       99   $_DFF_P_
+     5256   $_NAND_
+     1978   $_NOT_
+       43   $_SDFF_PP0_
+        2   $_SDFF_PP1_
+        5   $scopeinfo
+

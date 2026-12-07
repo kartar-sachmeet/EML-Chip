@@ -1,0 +1,22 @@
+
+3. Printing statistics.
+
+=== int4_mac_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      226 wires
+      284 wire bits
+        7 public wires
+       40 public wire bits
+        7 ports
+       40 port bits
+       91 cells
+        1   BUFG
+        1   DSP48E1
+       24   FDCE
+       16   IBUF
+        1   INV
+       24   LUT4
+       24   OBUF
+

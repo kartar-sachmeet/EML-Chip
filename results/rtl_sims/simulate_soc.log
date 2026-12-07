@@ -1,0 +1,1 @@
+PASS: eml_fpga_soc dequantized 64 INT8 weights, checked 64 outputs in 307 cycles (0 mismatches)

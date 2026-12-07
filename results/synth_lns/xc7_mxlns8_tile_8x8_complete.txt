@@ -1,0 +1,143 @@
+
+3. Printing statistics.
+
+=== $paramod\bf16_to_mx8_lane\MODE=s32'00000000000000000000000000000010 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       80 wires
+      157 wire bits
+        6 public wires
+       48 public wire bits
+        3 ports
+       32 port bits
+       58 cells
+        6   CARRY4
+       29   LUT2
+        2   LUT3
+        6   LUT4
+        5   LUT5
+       10   LUT6
+
+=== $paramod\same_shape_mx8_tile_8x8\MODE=s32'00000000000000000000000000000010 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     1521 wires
+     4699 wire bits
+       78 public wires
+     2608 public wire bits
+       13 ports
+      496 port bits
+     1944 cells
+        3   CARRY4
+      192   FDCE
+      896   FDPE
+        2   INV
+       73   LUT2
+      231   LUT3
+        2   LUT4
+       33   LUT5
+      512   LUT6
+       73 submodules
+        8   $paramod\bf16_to_mx8_lane\MODE=s32'00000000000000000000000000000010
+        1   bf16_vec8_block_max
+       64   mxlns8_pe
+
+=== bf16_vec8_block_max ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      178 wires
+      468 wire bits
+       14 public wires
+      204 public wire bits
+        6 ports
+      140 port bits
+      138 cells
+       10   CARRY4
+        1   FDCE
+        7   FDPE
+        1   INV
+        6   LUT2
+       54   LUT3
+       12   LUT4
+       23   LUT5
+       24   LUT6
+
+=== mxlns8_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      230 wires
+      456 wire bits
+       11 public wires
+       68 public wire bits
+        7 ports
+       52 port bits
+      170 cells
+       16   CARRY4
+       32   FDCE
+        1   INV
+       21   LUT2
+        6   LUT3
+       69   LUT4
+        5   LUT5
+       19   LUT6
+        1   MUXF7
+
+=== mxlns8_tile_8x8_complete ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      510 wires
+      993 wire bits
+       13 public wires
+      496 public wire bits
+       13 ports
+      496 port bits
+      497 cells
+        1   BUFG
+      223   IBUF
+      273   OBUF
+        1 submodules
+        1   $paramod\same_shape_mx8_tile_8x8\MODE=s32'00000000000000000000000000000010
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+    13923 mxlns8_tile_8x8_complete
+     1944 $paramod\same_shape_mx8_tile_8x8\MODE=s32'00000000000000000000000000000010
+       58   $paramod\bf16_to_mx8_lane\MODE=s32'00000000000000000000000000000010
+      138   bf16_vec8_block_max
+      170   mxlns8_pe
+
+        +----------Count including submodules.
+        | 
+    17569 wires
+    36600 wire bits
+      857 public wires
+     8044 public wire bits
+      504 ports
+     4716 port bits
+        - memories
+        - memory bits
+        - processes
+    13923 cells
+        1   BUFG
+     1085   CARRY4
+     2241   FDCE
+      903   FDPE
+      223   IBUF
+       67   INV
+     1655   LUT2
+      685   LUT3
+     4478   LUT4
+      416   LUT5
+     1832   LUT6
+       64   MUXF7
+      273   OBUF
+        1 submodules
+        1   $paramod\same_shape_mx8_tile_8x8\MODE=s32'00000000000000000000000000000010
+

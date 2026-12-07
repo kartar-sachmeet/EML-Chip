@@ -1,0 +1,28 @@
+
+3. Printing statistics.
+
+=== lns_mul_int32_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      272 wires
+      572 wire bits
+       12 public wires
+       87 public wire bits
+        7 ports
+       56 port bits
+      277 cells
+        1   BUFG
+       16   CARRY4
+       32   FDCE
+       24   IBUF
+        1   INV
+       34   LUT2
+       20   LUT3
+       71   LUT4
+       11   LUT5
+       27   LUT6
+        6   MUXF7
+        2   MUXF8
+       32   OBUF
+

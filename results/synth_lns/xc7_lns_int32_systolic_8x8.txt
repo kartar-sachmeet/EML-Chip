@@ -1,0 +1,89 @@
+
+4. Printing statistics.
+
+=== lns_int32_systolic_8x8 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     2430 wires
+     5788 wire bits
+       74 public wires
+     2542 public wire bits
+       10 ports
+      494 port bits
+     2941 cells
+        1   BUFG
+       16   CARRY4
+      255   FDCE
+     1152   FDPE
+      174   IBUF
+        4   INV
+      138   LUT2
+      240   LUT3
+       20   LUT4
+       77   LUT5
+      541   LUT6
+        2   MUXF7
+        1   MUXF8
+      320   OBUF
+       64 submodules
+       64   lns_mul_int32_pe
+
+=== lns_mul_int32_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      263 wires
+      561 wire bits
+       12 public wires
+       87 public wire bits
+        7 ports
+       56 port bits
+      221 cells
+       16   CARRY4
+       32   FDCE
+        1   INV
+       28   LUT2
+       18   LUT3
+       67   LUT4
+       18   LUT5
+       32   LUT6
+        6   MUXF7
+        3   MUXF8
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+    17085 lns_int32_systolic_8x8
+      221 lns_mul_int32_pe
+
+        +----------Count including submodules.
+        | 
+    19262 wires
+    41692 wire bits
+      842 public wires
+     8110 public wire bits
+      458 ports
+     4078 port bits
+        - memories
+        - memory bits
+        - processes
+    17085 cells
+        1   BUFG
+     1040   CARRY4
+     2303   FDCE
+     1152   FDPE
+      174   IBUF
+       68   INV
+     1930   LUT2
+     1392   LUT3
+     4308   LUT4
+     1229   LUT5
+     2589   LUT6
+      386   MUXF7
+      193   MUXF8
+      320   OBUF
+       64 submodules
+       64   lns_mul_int32_pe
+

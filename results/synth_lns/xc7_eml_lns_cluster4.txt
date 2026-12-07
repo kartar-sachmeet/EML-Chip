@@ -1,0 +1,234 @@
+
+7. Printing statistics.
+
+=== $paramod$3e5eefb592de41fb330c600f8be3b32d0efb78f0\bf16_lns16_conv ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      146 wires
+      368 wire bits
+       10 public wires
+       53 public wire bits
+        7 ports
+       37 port bits
+      164 cells
+        4   CARRY4
+       17   FDCE
+        7   INV
+        9   LUT2
+       10   LUT3
+       10   LUT4
+       27   LUT5
+       56   LUT6
+       19   MUXF7
+        5   MUXF8
+
+=== $paramod$5de5431ce0df9d130e1576ae34a0723fb261f51b\eml_lns_unit ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      947 wires
+     1897 wire bits
+       39 public wires
+      287 public wire bits
+       10 ports
+       72 port bits
+      879 cells
+       51   CARRY4
+        3   FDCE
+      161   FDRE
+        1   FDSE
+        4   INV
+      121   LUT2
+      115   LUT3
+       60   LUT4
+       80   LUT5
+      159   LUT6
+       89   MUXF7
+       35   MUXF8
+        1 submodules
+        1   eml_unit
+
+=== eml_exp2_table ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       91 wires
+      281 wire bits
+        2 public wires
+       20 public wire bits
+        2 ports
+       20 port bits
+      159 cells
+       11   LUT2
+        2   LUT3
+       10   LUT4
+       34   LUT5
+       78   LUT6
+       17   MUXF7
+        7   MUXF8
+
+=== eml_exp_product ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       88 wires
+      117 wire bits
+        2 public wires
+       26 public wire bits
+        2 ports
+       26 port bits
+      104 cells
+        1   LUT2
+        1   LUT3
+        2   LUT5
+       58   LUT6
+       28   MUXF7
+       14   MUXF8
+
+=== eml_ln_exponent_high ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        2 wires
+       28 wire bits
+        2 public wires
+       28 public wire bits
+        2 ports
+       28 port bits
+       19 cells
+        2   INV
+        1   LUT2
+        1   LUT3
+       15   LUT4
+
+=== eml_ln_exponent_low ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        2 wires
+       24 wire bits
+        2 public wires
+       24 public wire bits
+        2 ports
+       24 port bits
+       15 cells
+        2   LUT2
+        3   LUT3
+       10   LUT4
+
+=== eml_ln_fraction ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       60 wires
+       97 wire bits
+        2 public wires
+       39 public wire bits
+        2 ports
+       39 port bits
+       89 cells
+        1   LUT5
+       59   LUT6
+       29   MUXF7
+
+=== eml_lns_cluster4 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      321 wires
+     1053 wire bits
+       16 public wires
+      322 public wire bits
+       14 ports
+      305 port bits
+      513 cells
+        1   BUFG
+        2   CARRY4
+       76   FDCE
+      216   IBUF
+        3   INV
+        2   LUT2
+       23   LUT3
+       49   LUT4
+       52   LUT6
+       89   OBUF
+        2 submodules
+        1   $paramod$3e5eefb592de41fb330c600f8be3b32d0efb78f0\bf16_lns16_conv
+        1   $paramod$5de5431ce0df9d130e1576ae34a0723fb261f51b\eml_lns_unit
+
+=== eml_unit ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     1002 wires
+     2314 wire bits
+       48 public wires
+      420 public wire bits
+        8 ports
+       53 port bits
+      901 cells
+       59   CARRY4
+        3   FDCE
+      143   FDRE
+        2   FDSE
+       73   INV
+       83   LUT2
+      204   LUT3
+      110   LUT4
+      136   LUT5
+       78   LUT6
+        7   MUXF7
+        3   MUXF8
+        5 submodules
+        1   eml_exp2_table
+        1   eml_exp_product
+        1   eml_ln_exponent_high
+        1   eml_ln_exponent_low
+        1   eml_ln_fraction
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+     2843 eml_lns_cluster4
+      164 $paramod$3e5eefb592de41fb330c600f8be3b32d0efb78f0\bf16_lns16_conv
+      879 $paramod$5de5431ce0df9d130e1576ae34a0723fb261f51b\eml_lns_unit
+      901   eml_unit
+      159     eml_exp2_table
+      104     eml_exp_product
+       19     eml_ln_exponent_high
+       15     eml_ln_exponent_low
+       89     eml_ln_fraction
+
+        +----------Count including submodules.
+        | 
+     2659 wires
+     6179 wire bits
+      123 public wires
+     1219 public wire bits
+       49 ports
+      604 port bits
+        - memories
+        - memory bits
+        - processes
+     2843 cells
+        1   BUFG
+      116   CARRY4
+       99   FDCE
+      304   FDRE
+        3   FDSE
+      216   IBUF
+       89   INV
+      230   LUT2
+      359   LUT3
+      264   LUT4
+      280   LUT5
+      540   LUT6
+      189   MUXF7
+       64   MUXF8
+       89   OBUF
+        2 submodules
+        1   $paramod$3e5eefb592de41fb330c600f8be3b32d0efb78f0\bf16_lns16_conv
+        1   $paramod$5de5431ce0df9d130e1576ae34a0723fb261f51b\eml_lns_unit
+

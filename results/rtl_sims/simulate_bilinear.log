@@ -1,0 +1,2 @@
+PASS: all 4 bilinear RTL tiles matched naive references across 200 vectors (4,400 scalar checks)
+sim/bilinear/bilinear_tb.v:103: $finish called at 1996000 (1ps)

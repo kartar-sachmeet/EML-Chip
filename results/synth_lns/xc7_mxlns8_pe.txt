@@ -1,0 +1,27 @@
+
+3. Printing statistics.
+
+=== mxlns8_pe ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      241 wires
+      475 wire bits
+       11 public wires
+       68 public wire bits
+        7 ports
+       52 port bits
+      223 cells
+        1   BUFG
+       16   CARRY4
+       32   FDCE
+       20   IBUF
+        1   INV
+       21   LUT2
+        6   LUT3
+       69   LUT4
+        5   LUT5
+       19   LUT6
+        1   MUXF7
+       32   OBUF
+

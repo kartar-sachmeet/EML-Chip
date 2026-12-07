@@ -1,0 +1,3 @@
+331268 vectors, 331268 checked, 0 mismatches
+PASS
+sim/eml_unit_tb.v:62: $finish called at 3312785000 (1ps)

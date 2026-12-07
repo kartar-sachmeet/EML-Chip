@@ -1,0 +1,23 @@
+
+4. Printing statistics.
+
+=== mxlns8_tile_8x8_complete ===
+
+        +----------Local Count, excluding submodules.
+        | 
+   120876 wires
+   135027 wire bits
+     1440 public wires
+    14219 public wire bits
+       13 ports
+      496 port bits
+    80447 cells
+      128   $_DFFE_PN0N_
+     2049   $_DFFE_PN0P_
+      896   $_DFFE_PN1N_
+        7   $_DFFE_PN1P_
+       64   $_DFF_PN0_
+    49588   $_NAND_
+    27641   $_NOT_
+       74   $scopeinfo
+

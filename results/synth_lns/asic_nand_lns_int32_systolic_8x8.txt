@@ -1,0 +1,22 @@
+
+5. Printing statistics.
+
+=== lns_int32_systolic_8x8 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+   153260 wires
+   169614 wire bits
+     1482 public wires
+    16430 public wire bits
+       10 ports
+      494 port bits
+    98798 cells
+      128   $_DFFE_PN0N_
+     2078   $_DFFE_PN0P_
+     1152   $_DFFE_PN1N_
+       96   $_DFF_PN0_
+    62186   $_NAND_
+    33094   $_NOT_
+       64   $scopeinfo
+
