@@ -9,6 +9,7 @@
 
 module eml_multiprocessor #(
     parameter LANES         = 4,
+    parameter REAL_LANES    = 0,  // trailing lanes use lean real-only `eml_real_lane` (~3.4x fewer DSPs)
     parameter WARP_THREADS  = 64,
     parameter SLOTS         = 32,
     parameter UNIFORM_SLOTS = 16,
@@ -22,6 +23,7 @@ module eml_multiprocessor #(
 
     // Control
     input  wire                        start,
+    input  wire [7:0]                  start_pc,
     input  wire [7:0]                  active_threads_minus1,
     output wire                        busy,
     output reg                         done,
@@ -49,6 +51,14 @@ module eml_multiprocessor #(
 
     localparam [`PART_BITS-1:0] ONE_PART = EXPONENT_BIAS << MANTISSA_BITS;
     localparam [COMPLEX_BITS-1:0] ONE_COMPLEX = {ONE_PART, {`PART_BITS{1'b0}}};
+
+    // Match `eml_real_lane` latency (30 cycles) to `eml_lane` (LANE_LATENCY = 49 cycles).
+    localparam REAL_LOG_LATENCY  = 1 + TABLE_LATENCY + NORMALIZE_LATENCY + WIDE_MULTIPLY_LATENCY
+                                   + 3 + NORMALIZE_LATENCY + 1;
+    localparam REAL_TERMS_READY  = EXP_MAGNITUDE_LATENCY > REAL_LOG_LATENCY
+                                   ? EXP_MAGNITUDE_LATENCY : REAL_LOG_LATENCY;
+    localparam REAL_LANE_LATENCY = REAL_TERMS_READY + ROUND_SUM_LATENCY;
+    localparam REAL_ALIGN_DEPTH  = LANE_LATENCY - REAL_LANE_LATENCY;
 
     localparam [1:0] STATE_IDLE  = 2'd0;
     localparam [1:0] STATE_RUN   = 2'd1;
@@ -104,6 +114,7 @@ module eml_multiprocessor #(
             reg [COMPLEX_BITS-1:0] op_b;
             integer wb_j;
             always @(*) begin
+                wb_j = 0;
                 if (a_is_uni) begin
                     op_a = uniforms[a_idx[3:0]];
                 end else if (a_idx == 5'd0) begin
@@ -129,17 +140,32 @@ module eml_multiprocessor #(
                 end
             end
 
-            wire [`PART_BITS-1:0] res_re, res_im;
-            eml_lane lane_inst (
-                .clock(clock),
-                .a_real(op_a[COMPLEX_BITS-1:`PART_BITS]),
-                .a_imaginary(op_a[`PART_BITS-1:0]),
-                .b_real(op_b[COMPLEX_BITS-1:`PART_BITS]),
-                .b_imaginary(op_b[`PART_BITS-1:0]),
-                .result_real(res_re),
-                .result_imaginary(res_im)
-            );
-            assign lane_result[lane_i] = {res_re, res_im};
+            if (lane_i < (LANES - REAL_LANES)) begin : gen_complex_lane
+                wire [`PART_BITS-1:0] res_re, res_im;
+                eml_lane lane_inst (
+                    .clock(clock),
+                    .a_real(op_a[COMPLEX_BITS-1:`PART_BITS]),
+                    .a_imaginary(op_a[`PART_BITS-1:0]),
+                    .b_real(op_b[COMPLEX_BITS-1:`PART_BITS]),
+                    .b_imaginary(op_b[`PART_BITS-1:0]),
+                    .result_real(res_re),
+                    .result_imaginary(res_im)
+                );
+                assign lane_result[lane_i] = {res_re, res_im};
+            end else begin : gen_real_lane
+                wire [`PART_BITS-1:0] real_res_raw, real_res_aligned;
+                eml_real_lane real_lane_inst (
+                    .clock(clock),
+                    .a_real(op_a[COMPLEX_BITS-1:`PART_BITS]),
+                    .b_real(op_b[COMPLEX_BITS-1:`PART_BITS]),
+                    .result_real(real_res_raw),
+                    .real_lane_latency()
+                );
+                delay_line #(.WIDTH(`PART_BITS), .DEPTH(REAL_ALIGN_DEPTH)) align_real_res (
+                    clock, real_res_raw, real_res_aligned
+                );
+                assign lane_result[lane_i] = {real_res_aligned, {`PART_BITS{1'b0}}};
+            end
 
             // Metadata pipeline aligned with `eml_lane`'s LANE_LATENCY
             integer st;
@@ -200,7 +226,7 @@ module eml_multiprocessor #(
                 STATE_IDLE: begin
                     if (start) begin
                         state       <= STATE_RUN;
-                        pc          <= 8'd0;
+                        pc          <= start_pc;
                         thread_idx  <= 6'd0;
                         last_thread <= active_threads_minus1[5:0];
                         cycle_count <= 32'd0;

@@ -1,62 +1,60 @@
-# Achieving RTX 4090-Equivalent AI Performance Without 4090 Specs
+# EML Architecture Roadmap & Honest Comparison Against RTX 4090
 
-An **RTX 4090** (TSMC 4N, 608 mm², 76.3B transistors, 450 W, 1,008 GB/s GDDR6X) delivers ~100–140 tok/s on Llama-3 8B (Q4/INT4) and ~330 TFLOPS FP16 dense because it pays massive silicon and power budgets for general graphics, FP32, hardware warp schedulers, and coherent L1/L2 caches.
-
-This document outlines how our **Hybrid Ternary/INT4 + EML-SIMT + Static `emlc` Compiler** architecture can match **4090-equivalent LLM & ML inference performance** with **different, far leaner specs** (~120–200 mm² die, ~60–120 W, commodity GDDR6/LPDDR5X).
-
----
-
-## 1. Core Architectural Principle: Split Math by Physics, Not Brute Force
-
-| Workload Share | Operation Type | RTX 4090 Approach | Our Hybrid EML-SIMT Approach | Why It Wins |
-|---|---|---|---|---|
-| **~92–96% of ops** | Dense linear projections (`W·x`) | FP16/FP8 Tensor Cores + massive RF/L1/L2 | **Ternary (`{-1,0,+1}`) / INT4 LUT-MAC streaming tiles** (generalizing `hardwired-classifier/` into programmable SRAM-backed tiles) | **Zero FP16 multipliers**; 10–20× higher ops/mm² and ops/W; 0.5–1 B/wt cuts DRAM traffic 4–8× |
-| **~4–8% of ops** | `softmax`, `RMSNorm`, `RoPE`, `SiLU/GELU`, attention scaling, symbolic/physics | FP32 SFUs + warp-divergent scalar ALU code | **Complex `e11m23` EML-SIMT lanes** (`rtl/lane/eml_lane.v`) driven by our combined-step compiler (`eml_compiler.py`) | Uniform 1-op transcendental fabric (`sigmoid` = 5 gates, `softmax(4)` = 37 gates, `rsqrt` = 8 gates) with 24-bit accuracy |
-| **Control & Scheduling** | Dependency & memory orchestration | Power-hungry dynamic warp scoreboards + HW caches | **Static ahead-of-time scheduling in `emlc` (`model/emlc.py`)** with deterministic `W >= L` warp interleaving & double-buffered DMA | Eliminates hardware scoreboards, branch-divergence logic, and cache-coherency area (Groq/TPU-style determinism) |
-| **Optional Edge Assist** | Always-on sensor / shallow softmax | Digital ADC + GPU wake-up | **Auto-zeroed subthreshold analog translinear cells** (`model/analog_eml_model.py`, 6.37 ENOB @ 0.30 µW) | Sub-microwatt continuous-time gating before waking digital SMs |
+> **Provenance Legend:** Every figure in this document is explicitly labeled:
+> - **`[MEASURED]`** — extracted physical signoff or hardware run
+> - **`[SIMULATED]`** — bit-exact Verilator / Icarus / ngspice / Python model simulation
+> - **`[SYNTHESIZED]`** — Yosys standard-cell or FPGA post-synthesis (not placed/routed)
+> - **`[PROJECTED]`** — analytical roofline or unverified process/frequency scaling
 
 ---
 
-## 2. Target Non-4090 Specs That Match 4090 LLM Throughput
+## 1. Honest Verdict on "Beating an RTX 4090"
 
-Using measured figures from `model/throughput_model.py` and `model/eml_multiprocessor.py`:
+An **NVIDIA RTX 4090** (`TSMC 4N`, `608 mm²`, `450 W`, `1,008 GB/s GDDR6X`, `24 GB VRAM`, `330.3 TFLOPS FP16` / `~1,321 TOPS dense INT4` `[PUBLISHED]`) dominates raw single-stream LLM throughput whenever evaluated on equal footing:
 
-| Parameter | RTX 4090 (Reference) | **EML-Hybrid-4090 (Target ASIC)** |
-|---|---|---|
-| Process / Clock | TSMC 4N (5 nm), 2.52 GHz | TSMC N5 / N6, **2.0 GHz** |
-| Die Area / TDP | 608 mm², **450 W** | **~150–200 mm²**, **~80–120 W** |
-| Memory | 384-bit GDDR6X (1,008 GB/s, 24 GB) | **256-bit GDDR6 / GDDR7 (512–896 GB/s, 16–32 GB)** |
-| Compute Array | 128 SMs (FP32 + FP16 Tensor) | **64 Hybrid SMs**: each = 256-wide INT4/Ternary MAC tile + **16 `e11m23` EML lanes** (1,024 EML lanes total) |
-| On-Chip Dequantizer | Software/Tensor unpack | **Hardware INT4/INT8 → shift-weight LUT** (`rtl/lane/eml_fpga_soc.v`) |
-| **Llama-3 8B (INT4, batch 1)** | ~110–140 tok/s | **~147 tok/s** (at 512 GB/s GDDR6) to **~250 tok/s** (at 896 GB/s GDDR7) |
-| **Llama-3 8B (INT8, batch 1)** | ~65–80 tok/s | **~73 tok/s** (512 GB/s) to **~128 tok/s** (896 GB/s) |
-| **Llama-3.2 1B (INT4, batch 1)** | ~450+ tok/s | **~1,052 tok/s** (512 GB/s, memory-ceiling) |
+- **Why the previous comparison was unfair:** Comparing a 100% memory-bandwidth ceiling on our target chip (`512 GB/s`) against a *measured* 40–50% efficiency on the 4090 is invalid. Under the **exact same formula** (`model/throughput_model.py`, including KV cache and 45% sustained DRAM efficiency, with the 4090 also able to run INT4 or 2-bit ternary):
+  - **Llama-3 8B (INT4, ctx 2k, b1, 45% BW eff.):** RTX 4090 = **`120.7 tok/s` (`0.27 tok/J`)** vs. Target GDDR6 512 GB/s = **`61.3 tok/s` (`0.61 tok/J`)** `[PROJECTED]` vs. Target GDDR7 896 GB/s = **`107.3 tok/s` (`0.89 tok/J`)** `[PROJECTED]`.
+  - **Peak linear compute:** RTX 4090 dense INT4 (`~1,321 TOPS` `[PUBLISHED]`) exceeds the projected 64-SM hybrid MAC array (`524.3 TOPS` `[PROJECTED]`, which itself assumes an unverified `32×` scale-up from our `64 MAC/cyc` RTL tile to `2,048 MAC/cyc` and an unverified `2.0 GHz` clock).
+- **The architectural reality of Hybrid mode:** In a standard Transformer, ~92–96% of ops are linear `W·x` dot products. Offloading those to an INT4/ternary MAC tile means **the MAC tile and memory bandwidth do the heavy lifting, not EML** — EML only accelerates the ~4–8% nonlinear/transcendental tail (`softmax`, `RMSNorm`, `RoPE`, `SiLU/GELU`).
 
-### Why 1,024 EML Lanes + 64 Ternary/INT4 Tiles Suffice
-- In **pure EML** (no ternary/INT4 linear tiles), saturating 512 GB/s on INT4 Llama-3 8B (146.7 tok/s) requires **12,130 EML lanes @ 1 GHz** (or ~6,065 lanes @ 2 GHz).
-- In **Hybrid mode**, the INT4/Ternary MAC tiles absorb the 6.98B weight MACs/token (~93% of ops), leaving only the ~5–8% nonlinear/attention/normalization ops for the EML lanes — so **1,024 EML lanes @ 2 GHz** easily keep up with **512–896 GB/s** with huge headroom for scientific/neuro-symbolic workloads.
+**Therefore, the real positioning is NOT "beats a 4090 on raw tok/s":**
+1. **Efficiency (`tok/J` and `tok/$`)** on natively ternary models (e.g., BitNet b1.58) and edge/appliance silicon.
+2. **EML-Native & SFU-Bound Compute (Path #2):** Using **multiplierless real-only `bf16` EML SIMD arrays** (`rtl/eml_bf16_simd.v`, 0 DSPs, 4-cycle latency) for workloads where `exp`/`ln` IS 60–100% of the compute (3D Gaussian Splatting, EML-native neural layers, probabilistic inference, audio spectral/log-mel) and **complex `e11m23` lanes** for wave/quantum/optics PDEs where GPUs are SFU-starved.
+3. **Subthreshold Analog Physics (Path #3):** Nanowatt translinear `exp`/`ln`/softmax cells in weak-inversion MOSFETs (`analog/az_softmax4_mc.spice`).
 
 ---
 
-## 3. Our Own CUDA Equivalent: `emlc` (`model/emlc.py`)
+## 2. Verified Hardware Scorecard (Strictly Separating Measured vs. Projected)
 
-Instead of porting NVIDIA's legacy PTX/CUDA stack (which assumes dynamic warp schedulers, 32-thread SIMT lockstep divergence, and FP32 register-pressure heuristics), `emlc` is purpose-built for deterministic EML-SIMT:
+All synthesis/PnR numbers are parsed directly by `model/report_silicon_numbers.py`:
 
-1. **Frontend (`@emlc.kernel`):** Triton/CUDA-like Python DSL for writing fused kernels (`rmsnorm`, `softmax`, `fast_gelu`, `silu`, `dot`, custom EML/physics graphs).
-2. **Domain-Fusing Middle-End (`eml_compiler.py`):**
-   - Tracks values across **linear, exponential, geometric (`Log`/`shift1`), and harmonic (`1/x`)** domains simultaneously.
-   - Eliminates `exp`/`Log` round-trips, collapses constant subtrees, and deduplicates constant slots.
-3. **Static Back-End & Quantizer (`emlc.py`):**
-   - Statically schedules bundles across `LANES` with exact `W >= L` warp interleaving (**0 hardware hazard stalls**).
-   - Generates 256-entry **INT8 → complex shift-weight LUTs** (`Log(e - Log(w))`) for the hardware dequantizer in `rtl/lane/eml_fpga_soc.v`.
-   - Emits packed 81-bit binary instruction bundles directly runnable on `eml_multiprocessor.v` / `eml_fpga_soc.v`.
+| Block | Provenance | Measured / Synthesized Resources | Important Caveats |
+|---|---|---|---|
+| `tt_um_kartar_eml_memory` (16-word `bf16` EML) | **`[MEASURED]`** Post-PnR GDSII | GF180MCU `711.2 × 325.4 µm` (`0.231 mm²`), **20 MHz** across all 9 corners (`+3.50 ns` setup, `+0.117 ns` hold), **0 Magic DRC / 0 LVS / 0 cap / 0 slew**, 12/12 local TT prechecks, 331,268/331,268 vectors | Truly **multiplierless** (0 multipliers). Local PDK rev `54435919` must be re-run on hosted TT PDK `e8daeda7` before submission. |
+| `eml_bf16_simd` (16-lane real `bf16` EML SIMD) | **`[SIMULATED]`** Icarus Verilog 13.0 | 16 parallel multiplierless `eml_unit` lanes, 3 reg stages + comb out, 0 multipliers; **65,536 vector lanes (0 mismatches)** | Reuses verified `rtl/eml_unit.v`; FPGA/ASIC PnR pending. |
+| `eml_lns_unit` (unified `bf16` EML + 11.03-kbit bipartite `LNS16` FMAC) | **`[SIMULATED]`** Icarus Verilog 13.0 | 0 multipliers across all 5 modes (`EML`, `MUL`, `ADD`, `SUB`, single-cycle `FMAC`); **11.03 kbit** bipartite ROMs (23.7× smaller than 262 kbit); **21,766 vectors (0 mismatches)** | ASAP7 single-lane PnR + LUT-sharing area/energy measurement pending. |
+| `hybrid_ternary_eml_top` (MNIST + `bf16` EML) | **`[SYNTHESIZED]`** / **`[MEASURED]`** PnR | Pre-PnR stdcells: **`0.280 mm²`** (`25.6 kGE`) `[SYNTHESIZED]`. Post-PnR core: **`0.793 mm²`** (`0.458 mm²` stdcells + `0.336 mm²` fill, `54,544` inst), `29.5 MHz` (`tt`) / `19.8 MHz` (`ss`), **`390 mW`** (OpenROAD `tt 25°C 5V` post-PnR power estimate), 0 setup/hold, 0 Magic DRC, 0 LVS, 500/500 MNIST `[SIMULATED]` | **Open PnR blockers:** `1,459` max-slew violations (`ss` corners), `164` max-cap, `56` max-fanout, KLayout DRC skipped; depends on external `../hardwired-classifier` repo. |
+| `eml_lane` (1× complex `e11m23`, 49-cyc pipe) | **`[SYNTHESIZED]`** / **`[SIMULATED]`** | Xilinx `xc7`: **`44 DSP48E1`**, `10,824 LUT`, `7,292 FF`, `17 RAMB18`; 161,458/161,458 vectors | **NOT multiplierless** (uses 44 DSPs for quadratic interpolation & complex products). Unplaced — **Vivado Fmax unknown** (100 MHz is `[PROJECTED]`). |
+| `eml_real_lane` (1× lean real `e11m23`, 30-cyc) | **`[SYNTHESIZED]`** / **`[SIMULATED]`** | Xilinx `xc7`: **`13 DSP48E1`** (`-70.5%`), `3,225 LUT`, `2,192 FF`, `6 RAMB18` | Unplaced — Vivado Fmax unknown. |
+| `hybrid_mac_array` (`16×4 = 64` INT4/2b-Ternary MACs/cyc) | **`[SYNTHESIZED]`** / **`[SIMULATED]`** | GF180: **`0.423 mm²`** (`20,921` cells, `38.5 kGE`); Xilinx `xc7`: **`0 DSP48E1`**, `5,454 LUT`, `410 FF` | Multiplierless shift-add (`0 DSP`). Scaling `32×` to `2,048 MACs/SM` is `[PROJECTED]` and not yet built/verified in RTL. |
+| `hybrid_transformer_cluster` (4 SMs: 256 MACs/cyc + 8 complex + 8 real EML lanes) | **`[SIMULATED]`** Verilator | Verilator bit-exact: 4 autonomous projection + activation micro-layers (`Real Exp`, `Sigmoid`, `FastGELU`, `Complex RoPE`), `49,152` MACs + `1,024` 70b DRAM writebacks in `3,340` cycles (`96` overlap cycles), 0 mismatches | Tested against simulated AXI4 DRAM on synthetic micro-layers (not a full pretrained Transformer model). |
+| Bilinear co-tiles (`rtl/bilinear/`) | **`[SYNTHESIZED]`** / **`[SIMULATED]`** | `winograd_f23_4mult`: `24→18` DSP (`-25%`); `quat_8mult`: `16→8` DSP (`-50%`); `cmat2_21mult`: `32→24` DSP (`-25%`); `cl30_21mult`: `256→96` DSP (`-62.5%`); 4,400/4,400 checks | LUTs increase on all 4 tiles; `sym3_matmul_18mult` regressed (`96→108` DSP) and was excluded. |
+| Analog Softmax(4) (`analog/`) | **`[SIMULATED]`** ngspice / **`[MODELED]`** Python | `az_softmax4.spice`: 4 matched GF180 `nfet_03v3` DC sweep = `9.76` intrinsic ENOB @ `66 nW` `[SIMULATED]`. `analog_eml_model.py`: 9T auto-zeroed EKV + Pelgrom mismatch = `6.37` ENOB @ `297 nW` `[MODELED]`. `az_softmax4_mc.spice`: full 9T switched-cap auto-zero + Monte Carlo deck ready for ngspice run. | 4T SPICE deck used ideal DC current source without mismatch; run `az_softmax4_mc.spice` on Linux PDK host to validate auto-zeroing + Pelgrom mismatch in SPICE. |
 
 ---
 
-## 4. Roadmap from Today's Verified RTL to Tapeout
+## 3. Why Earlier Area, Clock, and Scaling Assumptions Were Speculative
 
-1. **Verified Today:**
-   - `rtl/lane/eml_multiprocessor.v` + `rtl/lane/eml_fpga_soc.v`: 4-lane `e11m23` EML-SIMT + hardware INT8 shift-weight LUT dequantizer, verified bit-exact in Verilator.
-   - `rtl/hybrid/hybrid_ternary_eml_top.v` + `hybrid_chip_core.sv`: 13k ternary weights + bfloat16 EML softmax, verified bit-exact on 500 MNIST images and synthesized to **0.280 mm²** on GF180MCU (33% of a wafer.space quarter slot).
-2. **Next Milestone (FPGA Prototype):** Synthesize `eml_fpga_soc.v` + Vivado MIG DDR3 controller + UART bridge on an **Arty A7-100T** or **Nexys Video**, running TinyStories-1M compiled via `emlc.py`.
-3. **Next Silicon Milestone (GF180MCU / 28 nm MPW):** Tape out `hybrid_chip_core.sv` on a wafer.space GF180MCU quarter/full slot (optionally with a 9-transistor auto-zeroed analog softmax test cell on `NUM_ANALOG_PADS`), then port the programmable Hybrid SM (INT4/Ternary tile + EML lanes) to 28 nm / 12 nm / 5 nm.
+To keep future planning rigorous:
+- **Flat `160×` GF180→N5 area scaling is invalid** for full chips: SRAM bitcells, GDDR/PCIe PHYs, clock trees, power delivery, and analog pads do not shrink at logic-gate ratios. Logic-only area estimates (`report_silicon_numbers.py`) cannot be summed into a credible N5 die-size claim without physical SRAM macro + PHY IP floorplanning.
+- **`2.0 GHz` is unverified:** Moving from GF180 (`20–30 MHz`) to an advanced node typically buys `10–20×`, not `70–100×`, without deep microarchitectural re-pipelining and physical STA (e.g., open-source ASAP7 OpenROAD P&R).
+- **Lane-count consistency:** The verified RTL cluster (`hybrid_transformer_cluster.v`) has **4 SMs × 4 EML lanes/SM = 16 EML lanes** (8 complex + 8 real). The paper 64-SM target (`TARGET_HYBRID_4090`) projects **64 SMs × 16 EML lanes/SM = 1,024 EML lanes** (projected: 256 complex + 768 real), which has not been built or placed.
+- **2-card Llama-3 70B memory requirement:** INT4 weights (`~35 GB`) + KV cache require at least `2 × 24 GB = 48 GB` VRAM across two cards (does **not** fit on `2 × 16 GB` GDDR6 cards).
+
+---
+
+## 4. Concrete Next Milestones (Audit-Aligned)
+
+1. **Immediate (Completed in this cleanup):** Equal-footing roofline (`model/throughput_model.py`), provenance labels, RTL simulation CI (`.github/workflows/eml-certify-ci.yml`), EML-native PyTorch quality benchmark (`model/eml_native_experiment.py`), multiplierless real `bf16` SIMD RTL (`rtl/eml_bf16_simd.v`), and 9T auto-zeroed Monte Carlo SPICE deck (`analog/az_softmax4_mc.spice`).
+2. **Next on Linux/PDK host:** Put repo under git + vendor `hardwired-classifier`; re-run Tiny Tapeout precheck on PDK `e8daeda7`; clean up `hybrid_pnr` slew/cap/KLayout DRC; run `ngspice` on `analog/az_softmax4_mc.spice`; get real Vivado Fmax on `eml_lane`, `eml_real_lane`, and `eml_bf16_simd`, and run ASAP7 OpenROAD P&R on one SM.
+3. **Hardware milestone:** Run a real trained model (BitNet b1.58 2B4T or EML-native model) end-to-end on an FPGA board with real DRAM/HBM and measure actual sustained bandwidth efficiency and perplexity.

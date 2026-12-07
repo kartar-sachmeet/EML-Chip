@@ -41,6 +41,7 @@ int main(int argc, char **argv) {
     Veml_multiprocessor top;
     top.reset = 1;
     top.start = 0;
+    top.start_pc = 0;
     top.imem_we = 0;
     top.uni_we = 0;
     top.rf_host_we = 0;

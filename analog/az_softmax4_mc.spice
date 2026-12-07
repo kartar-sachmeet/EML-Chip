@@ -1,0 +1,148 @@
+* GF180MCU Auto-Zeroed Subthreshold Softmax(4) with Real Diode-Connected Vth Sampling & Monte Carlo
+* (`analog/az_softmax4_mc.spice`)
+*
+* Physically accurate 2-phase switched-capacitor Vth auto-zeroing:
+*   Phase 1 (phi_az=3.3V, phi_ev=0V, 0..25us):
+*     Each branch M0..M3 is diode-connected (`Maz_k` shorts `d_k` to `g_k_raw`) and biased by an equal
+*     calibration current `Itail/4 = 5 nA` (`Mcal_k`), while `in_k = Vcm`. Thus `C_k` stores each
+*     transistor's individual `V_tail + V_gs0(5nA) + dvth_k - Vcm`.
+*   Phase 2 (phi_az=0V, phi_ev=3.3V, 25..55us):
+*     `Maz_k` opens, `Mev_k` connects `d_k` to the current-sense rail (`vdd` via `Vam_k`), and `in_k`
+*     steps by the logit voltage `dV_k`. Because `C_k` already holds `+dvth_k`, the intrinsic gate
+*     voltage `g_k = g_k_raw - dvth_k` cancels Pelgrom Vth mismatch (leaving only small charge-injection
+*     and Cgs/Caz divider residuals) while evaluating `softmax(dV / (n*Vt))`.
+*
+* Run on a host with GF180MCU PDK + ngspice:
+*   mkdir -p build/analog && ngspice -b analog/az_softmax4_mc.spice -o build/analog/az_softmax4_mc.log
+*   python3 analog/verify_az_spice_mc.py
+
+.include "/home/sachmeet/Documents/Kartar/Opportunities/hardwired-classifier/chip/gf180mcu/gf180mcuD/libs.tech/ngspice/design.ngspice"
+.lib "/home/sachmeet/Documents/Kartar/Opportunities/hardwired-classifier/chip/gf180mcu/gf180mcuD/libs.tech/ngspice/sm141064.ngspice" typical
+
+.param Vdd=3.3
+.param Vcm=0.60
+.param Itail=20n
+.param W_n=5u
+.param L_n=2u
+.param Caz=500f
+.param dvth0=0
+.param dvth1=0
+.param dvth2=0
+.param dvth3=0
+
+* Supply & zero-volt ammeters for the 4 auto-zeroed softmax branches
+Vsup  vdd 0 DC {Vdd}
+Vam0  vdd d0_ev DC 0
+Vam1  vdd d1_ev DC 0
+Vam2  vdd d2_ev DC 0
+Vam3  vdd d3_ev DC 0
+
+* Non-overlapping 2-phase clocks: auto-zero (0..24us), evaluate (25..60us)
+Vphi_az phi_az 0 PULSE(3.3 0 24u 20n 20n 40u 100u)
+Vphi_ev phi_ev 0 PULSE(0 3.3 25u 20n 20n 40u 100u)
+
+* Input logits: Vcm during auto-zero phase, then step to distinct logits at t = 26 us
+Vin0  in0 0 PULSE({Vcm} {Vcm + 0.035}  26u 50n 50n 40u 100u)
+Vin1  in1 0 PULSE({Vcm} {Vcm - 0.035}  26u 50n 50n 40u 100u)
+Vin2  in2 0 PULSE({Vcm} {Vcm + 0.0175} 26u 50n 50n 40u 100u)
+Vin3  in3 0 PULSE({Vcm} {Vcm - 0.070}  26u 50n 50n 40u 100u)
+
+* Switched-capacitor auto-zero storage caps (Caz >> Cgs to minimize capacitive attenuation)
+C0    in0 g0_raw {Caz}
+C1    in1 g1_raw {Caz}
+C2    in2 g2_raw {Caz}
+C3    in3 g3_raw {Caz}
+
+* Equal 5 nA calibration currents switched onto drains during phi_az (PMOS current mirror / switches)
+Ical_ref pbias 0 DC 5n
+Mp_ref   pbias pbias vdd vdd pfet_03v3 W=4u L=4u
+Mp_c0    c0_src pbias vdd vdd pfet_03v3 W=4u L=4u
+Mp_c1    c1_src pbias vdd vdd pfet_03v3 W=4u L=4u
+Mp_c2    c2_src pbias vdd vdd pfet_03v3 W=4u L=4u
+Mp_c3    c3_src pbias vdd vdd pfet_03v3 W=4u L=4u
+
+* Calibration path switches (active during phi_az): connect c_src -> d_k and diode-connect d_k -> g_k_raw
+Msc0  c0_src phi_az d0     0 nfet_03v3 W=0.5u L=0.28u
+Msc1  c1_src phi_az d1     0 nfet_03v3 W=0.5u L=0.28u
+Msc2  c2_src phi_az d2     0 nfet_03v3 W=0.5u L=0.28u
+Msc3  c3_src phi_az d3     0 nfet_03v3 W=0.5u L=0.28u
+
+Maz0  d0     phi_az g0_raw 0 nfet_03v3 W=0.5u L=0.28u
+Maz1  d1     phi_az g1_raw 0 nfet_03v3 W=0.5u L=0.28u
+Maz2  d2     phi_az g2_raw 0 nfet_03v3 W=0.5u L=0.28u
+Maz3  d3     phi_az g3_raw 0 nfet_03v3 W=0.5u L=0.28u
+
+* Evaluation drain switches (active during phi_ev): connect d_k -> d_k_ev (ammeter to Vdd)
+Mev0  d0_ev  phi_ev d0     0 nfet_03v3 W=1.0u L=0.28u
+Mev1  d1_ev  phi_ev d1     0 nfet_03v3 W=1.0u L=0.28u
+Mev2  d2_ev  phi_ev d2     0 nfet_03v3 W=1.0u L=0.28u
+Mev3  d3_ev  phi_ev d3     0 nfet_03v3 W=1.0u L=0.28u
+
+* Pelgrom threshold mismatch injection sources in series with each branch gate
+Vmis0 g0_raw g0 DC {dvth0}
+Vmis1 g1_raw g1 DC {dvth1}
+Vmis2 g2_raw g2 DC {dvth2}
+Vmis3 g3_raw g3 DC {dvth3}
+
+* 4 subthreshold softmax core NMOS devices in Deep N-Well (Vbs = 0)
+M0    d0 g0 tail tail nfet_03v3 W={W_n} L={L_n}
+M1    d1 g1 tail tail nfet_03v3 W={W_n} L={L_n}
+M2    d2 g2 tail tail nfet_03v3 W={W_n} L={L_n}
+M3    d3 g3 tail tail nfet_03v3 W={W_n} L={L_n}
+
+* Real GF180MCU tail current mirror (Itail = 20 nA)
+Ibias vdd   nbias DC {Itail}
+Mref  nbias nbias 0 0 nfet_03v3 W=10u L=4u
+Mtail tail  nbias 0 0 nfet_03v3 W=10u L=4u
+
+* Uncalibrated twin cell (same mismatch dvth0..dvth3, NO auto-zeroing) for direct A/B comparison
+VamU0 vdd du0 DC 0
+VamU1 vdd du1 DC 0
+VamU2 vdd du2 DC 0
+VamU3 vdd du3 DC 0
+VmisU0 in0 gu0 DC {dvth0}
+VmisU1 in1 gu1 DC {dvth1}
+VmisU2 in2 gu2 DC {dvth2}
+VmisU3 in3 gu3 DC {dvth3}
+MU0   du0 gu0 tailu tailu nfet_03v3 W={W_n} L={L_n}
+MU1   du1 gu1 tailu tailu nfet_03v3 W={W_n} L={L_n}
+MU2   du2 gu2 tailu tailu nfet_03v3 W={W_n} L={L_n}
+MU3   du3 gu3 tailu tailu nfet_03v3 W={W_n} L={L_n}
+MtailU tailu nbias 0 0 nfet_03v3 W=10u L=4u
+
+.control
+set wr_vecnames
+set wr_singlescale
+let n_trials = 30
+let sigma_vth = 1.5811e-3
+let trial = 0
+echo "trial p0_az p1_az p2_az p3_az p0_raw p1_raw p2_raw p3_raw pwr_uw" > build/analog/az_softmax4_mc.dat
+
+dowhile trial < n_trials
+  let m0 = gauss(0, sigma_vth, 3)
+  let m1 = gauss(0, sigma_vth, 3)
+  let m2 = gauss(0, sigma_vth, 3)
+  let m3 = gauss(0, sigma_vth, 3)
+  alterparam dvth0 = $&m0
+  alterparam dvth1 = $&m1
+  alterparam dvth2 = $&m2
+  alterparam dvth3 = $&m3
+  reset
+  tran 200n 55u
+  let isum_az  = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3)
+  let isum_raw = i(VamU0) + i(VamU1) + i(VamU2) + i(VamU3)
+  meas tran p0_az  find par('i(Vam0)/isum_az')  at=50u
+  meas tran p1_az  find par('i(Vam1)/isum_az')  at=50u
+  meas tran p2_az  find par('i(Vam2)/isum_az')  at=50u
+  meas tran p3_az  find par('i(Vam3)/isum_az')  at=50u
+  meas tran p0_raw find par('i(VamU0)/isum_raw') at=50u
+  meas tran p1_raw find par('i(VamU1)/isum_raw') at=50u
+  meas tran p2_raw find par('i(VamU2)/isum_raw') at=50u
+  meas tran p3_raw find par('i(VamU3)/isum_raw') at=50u
+  meas tran pwr_uw find par('3.3 * (isum_az + 20e-9) * 1e6') at=50u
+  echo "$&trial $&p0_az $&p1_az $&p2_az $&p3_az $&p0_raw $&p1_raw $&p2_raw $&p3_raw $&pwr_uw" >> build/analog/az_softmax4_mc.dat
+  let trial = trial + 1
+end
+quit
+.endc
+.end

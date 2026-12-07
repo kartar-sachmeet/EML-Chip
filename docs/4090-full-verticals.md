@@ -1,39 +1,51 @@
-# Full RTX 4090-Class Multi-Vertical Benchmarks & Analysis
+# Multi-Vertical Kernel Verification & Equal-Footing Roofline
 
-All kernel gate counts, bundle schedules, and bit-exact errors below are measured directly by compiling `@emlc.kernel` functions through `model/emlc.py` + `model/eml_compiler.py` and executing them on the bit-exact `e11m23` simulator (`model/full_4090_benchmarks.py`).
-
-## Target Chip vs. RTX 4090
-
-| Metric | NVIDIA RTX 4090 | **Hybrid EML-4090 (64 SMs @ 2 GHz)** |
-|---|---|---|
-| Process / Die / Power | TSMC 4N, 608 mm², 450 W | TSMC N5/N6, ~150–200 mm², ~80–120 W |
-| Memory | 384-bit GDDR6X (1,008 GB/s) | 256-bit GDDR6 (512 GB/s) or GDDR7 (896 GB/s) |
-| Linear Compute | 330 TFLOPS FP16 / 660 TOPS INT8 | **524.3 TOPS** (64 SMs × 2,048 INT4/Ternary MAC tiles) |
-| Transcendental / Complex | FP32 SFUs | **2.05 T EML gates/s** (1,024 complex `e11m23` lanes) |
-| Compiler / Runtime | CUDA / PTX | **`emlc`** (static warp scheduling, zero HW scoreboards) |
+Every kernel gate count and numerical error below is **`[SIMULATED]`** bit-exact by compiling `@emlc.kernel` functions through `model/emlc.py` + `model/eml_compiler.py` on `complex_eml_model.py`. All full-chip throughput figures are **`[PROJECTED]`** from `model/throughput_model.py` using identical sustained bandwidth efficiency (`45%`) and KV-cache accounting for both our target and the RTX 4090.
 
 ---
 
-## Verified Benchmarks Across All 5 Verticals
+## 1. Equal-Footing LLM Decode Roofline (Weights + KV Cache, 45% Sustained BW Eff.)
 
-| Vertical | Benchmark Kernel | Compiled Cost (`emlc`) | Bit-Exact Max Rel. Err | Hybrid EML-4090 Projected | RTX 4090 Reference |
-|---|---|---|---:|---|---|
-| **1. Graphics / Ray Tracing** | Ray-Sphere Intersection | 96 EML gates, 36 bundles | `2.55e-06` | **21.3 G rays/s** (EML-only) | ~191 RT-TFLOPS (dedicated BVH RT Cores) |
-| **1. Graphics / Shading** | PBR GGX NDF + Schlick Fresnel | 66 EML gates, 30 bundles | `1.39e-06` | **31.0 G shades/s** (~1,871 FPS @ 4K 2spp) | ~82.6 TFLOPS FP32 shading |
-| **2. Scientific / Physics** | Gaussian / Heat Kernel | 45 EML gates, 25 bundles | `2.65e-07` | **45.5 G evals/s** | SFU-bottlenecked (~10–20 G evals/s) |
-| **2. Complex Wave / RF / Quantum** | Helmholtz Green's Function `exp(ikr)/r` | **13 EML gates**, 13 bundles | `9.97e-07` | **157.5 G complex evals/s** | Needs multi-op FP32 `sin`/`cos`/`div` |
-| **3. LLM Inference** | Llama-3 8B (INT4, batch 1) | 11 g/MAC (EML) / 1 op (MAC tile) | `9.27e-07` | **146.7 tok/s** (GDDR6) / **256.8 tok/s** (GDDR7) | ~110–140 tok/s |
-| **3. Large LLM Inference** | Llama-3 70B (INT4, 2-card, b1) | Hybrid MAC + EML | — | **14.6 tok/s** (GDDR6) / **25.6 tok/s** (GDDR7) | ~12–16 tok/s (2× 4090) |
-| **4. Generative Vision** | SDXL 1024×1024 (20-step, INT4/8) | Hybrid MAC + EML (`SiLU`/`GroupNorm`) | — | **~2.12 img/s** (~0.47 s/img @ 55% MFU) | ~0.5–0.8 img/s (FP16) |
-| **5. Edge / Rad-Hard ASIC** | GF180MCU Hybrid Ternary + EML (0.280 mm²) | 13,184 ternary wts + 1 bf16 EML | `4.75e-04` (500/500 MNIST) | **3.09–25.56 GMAC/s**, 0 external RAM, SEU-immune weights | Not applicable (450 W desktop GPU) |
+Run `python3 model/throughput_model.py` to reproduce every cell directly:
+
+| Model & Precision (batch = 1) | Traffic (Weights + KV) | RTX 4090 (`1,008 GB/s`, `450 W`, `24 GB`) | EML-Hybrid GDDR6 (`512 GB/s`, `100 W`, `16 GB`) `[PROJECTED]` | EML-Hybrid GDDR7 (`896 GB/s`, `120 W`, `24 GB`) `[PROJECTED]` |
+|---|---:|---:|---:|---:|
+| **Llama-3 8B INT4** (ctx 2k) | `3.49 + 0.27 = 3.76 GB` | **120.7 tok/s** (`0.27 tok/J`) | 61.3 tok/s (`0.61 tok/J`) | 107.3 tok/s (`0.89 tok/J`) |
+| **Llama-3 8B 2b Ternary** (ctx 2k) | `1.74 + 0.27 = 2.01 GB` | **225.3 tok/s** (`0.50 tok/J`) | 114.4 tok/s (`1.14 tok/J`) | 200.3 tok/s (`1.67 tok/J`) |
+| **Llama-3 8B 2b Ternary** (ctx 32k) | `1.74 + 4.29 = 6.04 GB` | **75.1 tok/s** (`0.17 tok/J`) | 38.1 tok/s (`0.38 tok/J`) | 66.8 tok/s (`0.56 tok/J`) |
+| **BitNet b1.58 2B4T-class** (ctx 2k) | `0.52 + 0.16 = 0.68 GB` | **668.7 tok/s** (`1.49 tok/J`) | 339.7 tok/s (`3.40 tok/J`) | 594.4 tok/s (`4.95 tok/J`) |
+| **Llama-3 70B INT4** (ctx 2k, 2-card) | `34.23 + 0.67 = 34.90 GB` | **26.0 tok/s** (`2×24 GB` fits) | *Does not fit `2×16 GB`* | 23.1 tok/s (`2×24 GB` fits) |
+
+**Key takeaway:** On equal bandwidth-efficiency terms, the RTX 4090 wins raw single-stream `tok/s` because it has higher memory bandwidth (`1,008 GB/s`) and higher dense INT4 peak (`~1,321 TOPS` vs `524 TOPS` `[PROJECTED]`). Any advantage on standard LLMs comes from **energy efficiency (`tok/J`)** and **die/system cost** on natively ternary models — **not** raw speed. Furthermore, model perplexity under INT4/ternary quantization must be measured on real checkpoints (e.g., BitNet b1.58 2B4T) rather than assumed.
 
 ---
 
-## Honest Tradeoffs for Graphics Rendering
-- **Where EML-SIMT excels in graphics:** Transcendental shading (`GGX`, `pow`, `exp` fog/volumetrics, `Fresnel`, procedural noise, complex wave/diffraction optics, neural rendering / NeRF / Gaussian Splatting where `exp(-x^2)` dominates!).
-- **What full gaming/path-tracing still requires alongside EML:** Dedicated **BVH traversal + triangle intersection units** (like RTX RT Cores) and **texture filtering / raster ROPs** — otherwise ray-tracing BVH branching and bilinear texture fetches burn unnecessary EML cycles.
+## 2. Compiled & Bit-Exact Verified Kernels (`model/full_4090_benchmarks.py`)
+
+| Vertical | Kernel | Compiled Cost `[SIMULATED]` | Max Rel. Err `[SIMULATED]` | Peak Eval Rate @ 1,024 Lanes, 2 GHz `[PROJECTED]` | Caveats |
+|---|---|---|---:|---:|---|
+| **Graphics (Shader-only)** | Ray-Sphere Hit | 96 gates, 36 bundles | `2.55e-06` | `21.3 G evals/s` | Math kernel only — **no BVH traversal, triangle RT cores, ROPs, or texture units** |
+| **Graphics (Shader-only)** | PBR GGX + Schlick Fresnel | 66 gates, 30 bundles | `1.39e-06` | `31.0 G evals/s` | Shading math only — full rendering requires fixed-function raster/texture/display stack |
+| **Scientific / PDE** | Gaussian / Heat Kernel | 45 gates, 25 bundles | `2.65e-07` | `45.5 G evals/s` | Unplaced; 2 GHz clock unverified |
+| **Complex Wave / Optics** | Helmholtz Green `exp(ikr)/r` | **13 gates**, 13 bundles | `9.97e-07` | `157.5 G evals/s` | Native complex `e11m23` strength (GPUs lack native complex trig) |
+| **Quantum Trotter** | `EML-5S` Complex Phase Step | 43 gates, 21 bundles | `5.18e-07` | `47.6 G stages/s` | Accuracy advantage (`8.84×` vs Suzuki-4) is from upstream `eml-integrators` |
+| **Symplectic MD / MLIP** | `EML-RKN-4S` Radial Cutoff | 64 gates, 43 bundles | `2.04e-07` | `32.0 G stages/s` | Memory-bound on large particle systems; see `throughput_model.py` |
+| **Stiff HMC** | `EML-5S` Accept `exp(-ΔH)` | 36 gates, 17 bundles | `5.23e-07` | `56.9 G evals/s` | Kernel-only compute bound |
+
+> **SDXL / Diffusion Note:** Previously reported SDXL INT4 throughput (`~2.12 img/s`) was removed from head-to-head claims because it compared a projected INT4 compute ceiling against a measured FP16 RTX 4090 result without measuring INT4 image quality (FID/CLIP).
+
+---
+
+## 3. Where EML Actually Does 60–100% of the Compute (Path #2)
+
+Instead of competing on GEMM-heavy models where MAC tiles do 93% of the work, a **multiplierless real-only `bf16` EML SIMD array** (`rtl/eml_bf16_simd.v`, 0 DSPs, 4-cycle latency) targets workloads where `exp`/`ln` dominates and GPUs bottleneck on SFUs:
+- **3D Gaussian Splatting (3DGS):** `exp(-0.5 * d²)` = **1 multiplierless `bf16` EML gate** (`0.68 ULP` certified `[MEASURED]`).
+- **EML-Native Neural Networks:** Trained directly with differentiable `eml(a, b)` / log-exp / radial-basis layers (`model/eml_native_experiment.py`) so EML executes 100% of layer arithmetic.
+- **Audio / Speech / Probabilistic Models:** Log-mel filterbanks, spectral masking, HMM/CTC `logsumexp`, and softmax attention at long context.
 
 ## Reproduce
 ```sh
-python3 eml-chip/model/full_4090_benchmarks.py
+python3 model/throughput_model.py
+python3 model/full_4090_benchmarks.py
+python3 model/eml_native_experiment.py
 ```

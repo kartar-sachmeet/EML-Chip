@@ -88,6 +88,7 @@ module eml_fpga_soc #(
         .clock(clock),
         .reset(reset),
         .start(mp_start),
+        .start_pc(8'd0),
         .active_threads_minus1(cmd_addr),
         .busy(busy),
         .done(done),

@@ -1,0 +1,49 @@
+* GF180MCU Subthreshold 4-Way Translinear Softmax Primitive (`az_softmax4.spice`)
+* Uses real GF180MCU 3.3V NMOS (`nfet_03v3`) in Deep N-Well (Vbs = 0) biased in deep weak inversion
+* (I_tail = 20 nA << I_spec ~ 400 nA) so branch currents follow I_k / I_tail = exp(V_k / nVt) / sum_j exp(V_j / nVt).
+
+.include "/home/sachmeet/Documents/Kartar/Opportunities/hardwired-classifier/chip/gf180mcu/gf180mcuD/libs.tech/ngspice/design.ngspice"
+.lib "/home/sachmeet/Documents/Kartar/Opportunities/hardwired-classifier/chip/gf180mcu/gf180mcuD/libs.tech/ngspice/sm141064.ngspice" typical
+
+.param Vdd=3.3
+.param Vcm=0.60
+.param Itail=20n
+.param W_n=20u
+.param L_n=5u
+
+* Supply and zero-volt current-sense ammeters for each softmax branch
+Vsup  vdd  0  DC {Vdd}
+Vam0  vdd  d0 DC 0
+Vam1  vdd  d1 DC 0
+Vam2  vdd  d2 DC 0
+Vam3  vdd  d3 DC 0
+
+* Input logit voltages (sweeping g0 around Vcm; g1..g3 fixed at distinct logits)
+* At 300 K with n*Vt ~ 35 mV, +/-70 mV corresponds to +/-2.0 logit units.
+Vg0   g0   0  DC {Vcm}
+Vg1   g1   0  DC {Vcm - 0.035}
+Vg2   g2   0  DC {Vcm + 0.0175}
+Vg3   g3   0  DC {Vcm - 0.070}
+
+* 4 matched subthreshold nfet_03v3 devices sharing tail node `tail` (Deep N-Well: bulk tied to tail -> Vbs = 0)
+M0 d0 g0 tail tail nfet_03v3 W={W_n} L={L_n}
+M1 d1 g1 tail tail nfet_03v3 W={W_n} L={L_n}
+M2 d2 g2 tail tail nfet_03v3 W={W_n} L={L_n}
+M3 d3 g3 tail tail nfet_03v3 W={W_n} L={L_n}
+
+* Shared subthreshold tail current sink
+Itail_src tail 0 DC {Itail}
+
+.control
+set wr_vecnames
+set wr_singlescale
+dc Vg0 0.50 0.70 0.01
+let p0 = i(Vam0) / (i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3))
+let p1 = i(Vam1) / (i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3))
+let p2 = i(Vam2) / (i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3))
+let p3 = i(Vam3) / (i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3))
+let pwr_uw = 3.3 * (i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3)) * 1e6
+wrdata build/analog/az_softmax4_dc.dat p0 p1 p2 p3 pwr_uw
+quit
+.endc
+.end

@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import certify_support as cs
 import eml_model as bf16_eml
 
 # Measured GF180MCU 7-track 5V synthesis numbers from this workspace
@@ -124,6 +125,58 @@ def run_hybrid_inference_check(n_samples: int = 50, seed: int = 7):
     return top1_matches, n_samples, max_prob_err
 
 
+def compare_eml_vs_piecewise_bf16():
+    """Compare GF180 multi-step bf16 EML activations against `eml-certify` piecewise bf16
+    polynomials and Cody-Waite range-reduced fp32 `exp` on exact 256-bit Arb error vs budget.
+    """
+    if not cs.HAS_ARB:
+        print("\nSkipping EML vs piecewise polynomial comparison (python-flint not installed).")
+        return []
+
+    cases = [
+        # (label, target_expr, domain, eml_gates, eml_fn, segs, deg)
+        ("exp(x) [-4, 4]",       "exp(x)",      (-4.0, 4.0),   1, cs.bf16_eml_exp,            4, 3),
+        ("sigmoid(x) [-6, 6]",   "sigmoid(x)",  (-6.0, 6.0),   5, cs.bf16_eml_sigmoid_5step,  4, 3),
+        ("ln(x) [0.25, 8]",      "ln(x)",       (0.25, 8.0),   3, cs.bf16_eml_ln_3step,       4, 3),
+        ("softplus(x) [-4, 6]",  "softplus(x)", (-4.0, 6.0),   6, cs.bf16_eml_softplus_6step, 4, 3),
+    ]
+
+    print("\n=== GF180 bf16 Multi-Step EML vs. Piecewise bf16 Polynomials (256-bit Arb Exhaustive) ===")
+    print(f"{'activation':22s} | {'EML g':>5} {'EML abs':>9} {'EML ulp':>8} | "
+          f"{'PW ops':>7} {'PW B':>4} {'PW abs':>9} {'PW ulp':>8}")
+    rows = []
+    for label, target_expr, dom, gates, eml_fn, segs, deg in cases:
+        eml_cert = cs.fp_certification.certify_exhaustive_lowprec(
+            f"eml_{label}", target_expr, eml_fn, dom, dtype="bf16"
+        )
+        pw = cs.synthesize_piecewise_bf16_poly(
+            f"pw_{label}", target_expr, dom, num_segments=segs, degree=deg, fma=True
+        )
+        pw_cert = pw["certificate"]
+        eml_ulp = f"{eml_cert['max_ulp_err']:.2f}" if eml_cert["max_ulp_err"] < 1e4 else f"{eml_cert['max_ulp_err']:.1e}"
+        pw_ulp = f"{pw_cert['max_ulp_err']:.2f}" if pw_cert["max_ulp_err"] < 1e4 else f"{pw_cert['max_ulp_err']:.1e}"
+        pw_ops = f"{pw['segment_select_cmps']}c+{pw['fma_ops']}f"
+        print(
+            f"{label:22s} | {gates:5d} {eml_cert['max_abs_err']:9.2e} {eml_ulp:>8s} | "
+            f"{pw_ops:>7s} {pw['coeff_bytes']:4d} {pw_cert['max_abs_err']:9.2e} {pw_ulp:>8s}"
+        )
+        rows.append((label, eml_cert, pw))
+
+    # Also certify Cody-Waite range-reduced fp32 exp as a high-precision baseline reference.
+    rr_exp = cs.synthesize_range_reduced_exp_fp32("hybrid_fast_exp_f32", domain=(-12.0, 12.0), degree=5)
+    assert rr_exp["epistemic_grade"] == "CERTIFIED_ARB_256B"
+    print(
+        f"Cody-Waite range-reduced fp32 exp [-12, 12] (deg 5): "
+        f"max_rel_err <= {rr_exp['max_relative_err_bound']:.3e} [{rr_exp['epistemic_grade']}]"
+    )
+    print(
+        "Silicon note (eml-fast-bilinear Yosys 0.69): adding multiplier-based polynomial/bilinear tiles "
+        "must be gated on post-synthesis DSP/cell area, not source mult counts (e.g. sym3_matmul_18mult "
+        "regressed 96->108 DSP48E1 due to operand bit-width growth, whereas cl30_21mult saved 256->96)."
+    )
+    return rows
+
+
 def main():
     configs = [
         HybridChipConfig("Edge Classifier + Softmax", "quarter (0p5x0p5)", eml_lanes=1),
@@ -149,6 +202,7 @@ def main():
     matches, total, max_err = run_hybrid_inference_check()
     print(f"\nEnd-to-end Ternary-Linear -> GF180 bf16 EML Softmax check: "
           f"{matches}/{total} top-1 exact, max prob err = {max_err:.4e}")
+    compare_eml_vs_piecewise_bf16()
     print("PASS: Hybrid Ternary + EML ASIC model verified")
 
 

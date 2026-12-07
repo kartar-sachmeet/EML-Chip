@@ -1,0 +1,25 @@
+{
+  "DESIGN_NAME": "hybrid_ternary_eml_top",
+  "VERILOG_FILES": [
+    "dir::hybrid_ternary_eml_top.v",
+    "dir::../../../hardwired-classifier/build/hardwired_layers.v",
+    "dir::../eml_unit.v",
+    "dir::../../build/eml_tables.v"
+  ],
+  "VERILOG_INCLUDE_DIRS": [
+    "dir::../../build",
+    "dir::../../../hardwired-classifier/build"
+  ],
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 66.67,
+  "FP_SIZING": "relative",
+  "FP_CORE_UTIL": 45,
+  "PL_TARGET_DENSITY_PCT": 55,
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.25,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.20,
+  "RUN_POST_GRT_DESIGN_REPAIR": true,
+  "GRT_ALLOW_CONGESTION": true,
+  "DRT_ANTENNA_REPAIR_ITERS": 10,
+  "RUN_KLAYOUT_XOR": false,
+  "RUN_KLAYOUT_DRC": false
+}

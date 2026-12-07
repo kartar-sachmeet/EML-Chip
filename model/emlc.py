@@ -148,6 +148,108 @@ def kernel(fn):
     return KernelHandle(fn)
 
 
+def rope_complex(ctx, q_complex, theta):
+    """Native complex-EML Rotary Positional Embedding: `q * exp(i * theta)`.
+
+    On our complex e11m23 lane, `exp(i * theta) = eml(i * theta, 1)` is a single native gate
+    (zero separate sin/cos SFU calls), and `q * exp(i * theta)` fuses in geometric/log space!
+    """
+    return ctx.mul(q_complex, ctx.exp(ctx.mul(1j, theta)))
+
+
+def swiglu(ctx, gate, up):
+    """SwiGLU FFN activation: `SiLU(gate) * up = gate * sigmoid(gate) * up`."""
+    return ctx.mul(ctx.silu(gate), up)
+
+
+class HybridTransformerLayer:
+    """Full Llama-style transformer layer partitioned across Hybrid SM hardware:
+      - Linear projections (W_q, W_k, W_v, W_o, W_gate, W_up, W_down): INT4/Ternary MAC tile
+      - Nonlinearities (RMSNorm, Complex RoPE, QK-scaled Softmax, SwiGLU): EML-SIMT lanes
+    """
+
+    def __init__(self, d_model: int = 4, d_ff: int = 4, target: Target = TARGET_ARTY_4L):
+        self.d_model = d_model
+        self.d_ff = d_ff
+        self.target = target
+
+        @kernel
+        def _rmsnorm(ctx, *xs):
+            return ctx.rmsnorm(list(xs))
+
+        @kernel
+        def _rope_pair(ctx, q0, q1, theta):
+            # Pack real pair (q0, q1) as complex q0 + i*q1 and rotate by exp(i*theta) in native EML!
+            q_c = ctx.add(q0, ctx.mul(1j, q1))
+            return rope_complex(ctx, q_c, theta)
+
+        @kernel
+        def _softmax_vec(ctx, *xs):
+            return ctx.softmax(list(xs))
+
+        @kernel
+        def _swiglu_elem(ctx, g, u):
+            return swiglu(ctx, g, u)
+
+        self.k_rmsnorm = _rmsnorm.compile(num_inputs=d_model, target=target)
+        self.k_rope = _rope_pair.compile(num_inputs=3, target=target)
+        self.k_softmax = _softmax_vec.compile(num_inputs=d_model, target=target)
+        self.k_swiglu = _swiglu_elem.compile(num_inputs=2, target=target)
+
+    @staticmethod
+    def _quant_linear(x_vec, W_int4, scale):
+        return [sum(w * x for w, x in zip(row, x_vec)) * scale for row in W_int4]
+
+    def run_token(self, x_batch, pos_theta, weights, scale=1.0 / 32.0):
+        """Run a full warp of `target.warp_threads` tokens through one Llama-style layer."""
+        W = self.target.warp_threads
+        assert len(x_batch) == W
+
+        # 1. Pre-attention RMSNorm (EML-SIMT)
+        x_norm = [[v.real for v in row] for row in self.k_rmsnorm.launch(x_batch)]
+
+        # 2. Q, K, V projections (INT4/Ternary MAC tile)
+        q_proj = [self._quant_linear(row, weights["Wq"], scale) for row in x_norm]
+        k_proj = [self._quant_linear(row, weights["Wk"], scale) for row in x_norm]
+        v_proj = [self._quant_linear(row, weights["Wv"], scale) for row in x_norm]
+
+        # 3. Native Complex-EML RoPE on Q and K pairs (d_model/2 pairs per token)
+        q_rot = [[0.0] * self.d_model for _ in range(W)]
+        k_rot = [[0.0] * self.d_model for _ in range(W)]
+        for p in range(0, self.d_model, 2):
+            q_pair_out = self.k_rope.launch([[q_proj[t][p], q_proj[t][p + 1], pos_theta[t]] for t in range(W)])
+            k_pair_out = self.k_rope.launch([[k_proj[t][p], k_proj[t][p + 1], pos_theta[t]] for t in range(W)])
+            for t in range(W):
+                q_rot[t][p], q_rot[t][p + 1] = q_pair_out[t][0].real, q_pair_out[t][0].imag
+                k_rot[t][p], k_rot[t][p + 1] = k_pair_out[t][0].real, k_pair_out[t][0].imag
+
+        # 4. Self-attention score scaling + Softmax (EML-SIMT) over `d_model` local context slots
+        inv_sqrt_d = 1.0 / math.sqrt(self.d_model)
+        attn_logits = [[q_rot[t][j] * k_rot[t][j] * inv_sqrt_d for j in range(self.d_model)] for t in range(W)]
+        attn_probs = [[v.real for v in row] for row in self.k_softmax.launch(attn_logits)]
+        attn_ctx = [[attn_probs[t][j] * v_proj[t][j] for j in range(self.d_model)] for t in range(W)]
+
+        # 5. Output projection + Residual
+        o_proj = [self._quant_linear(row, weights["Wo"], scale) for row in attn_ctx]
+        h1 = [[x_batch[t][j] + o_proj[t][j] for j in range(self.d_model)] for t in range(W)]
+
+        # 6. Pre-FFN RMSNorm (EML-SIMT)
+        h1_norm = [[v.real for v in row] for row in self.k_rmsnorm.launch(h1)]
+
+        # 7. SwiGLU FFN: gate & up projections (MAC tile) -> SwiGLU (EML-SIMT) -> down proj (MAC tile)
+        gate = [self._quant_linear(row, weights["Wgate"], scale) for row in h1_norm]
+        up = [self._quant_linear(row, weights["Wup"], scale) for row in h1_norm]
+        ff_act = [[0.0] * self.d_ff for _ in range(W)]
+        for j in range(self.d_ff):
+            sg_out = self.k_swiglu.launch([[gate[t][j], up[t][j]] for t in range(W)])
+            for t in range(W):
+                ff_act[t][j] = sg_out[t][0].real
+        ff_out = [self._quant_linear(row, weights["Wdown"], scale) for row in ff_act]
+
+        # 8. Final Residual
+        return [[h1[t][j] + ff_out[t][j] for j in range(self.d_model)] for t in range(W)]
+
+
 def export_int8_soc_test(output_path: Path, threads: int = 64, seed: int = 77):
     """Export an end-to-end INT8-dequantized shift-weight multiply kernel for `eml_fpga_soc.v`.
 

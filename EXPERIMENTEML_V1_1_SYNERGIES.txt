@@ -1,0 +1,35 @@
+ExperimentEML v1.1 -> eml-chip Synergy Brief
+=============================================
+Source repo: /home/sachmeet/Documents/Kartar/Kartar2/ExperimentEML/EML-based Products/
+
+Summary: YES — eml-chip can directly benefit from ExperimentEML v1.1, most strongly from `eml-certify` v1.1 (exact exhaustive bfloat16/fp16 Arb-256b verification and piecewise/range-reduced synthesis) and secondarily from `eml-fast-bilinear` v1.1 (real Yosys silicon findings) and `eml-integrators` v1.1 (scientific vertical workloads).
+
+1. HIGHEST VALUE: `eml-certify` v1.1.0 (Exact Exhaustive bfloat16 Certification + Piecewise Synthesis)
+   Path: /home/sachmeet/Documents/Kartar/Kartar2/ExperimentEML/EML-based Products/eml-certify/
+   Files: eml_certify.py, fp_certification.py, examples/eml-certify-ci.yml
+
+   Why it helps eml-chip directly:
+   - eml-chip's core datatype is bfloat16, and README.md highlights compounding bf16 rounding / cancellation error in multi-step EML programs (e.g., 3-step ln(x) off by ~0.01 near x=1).
+   - `eml-certify` v1.1 adds `certify_exhaustive_lowprec(..., dtype="bf16")` which tests EVERY representable finite bfloat16 value in [a, b] against 256-bit python-flint Arb exact ground truth (grade: EXHAUSTIVE_BF16_ARB_256B), reporting exact max_abs_err, max_ulp_err, and worst_x.
+   - It also adds `certify_float_expr(..., dtype="bf16")` (continuum Arb rounding + ULP enclosure), `synthesize_piecewise_poly(..., dtype="bf16"|"fp32")`, and `synthesize_range_reduced_exp(...)` (Cody-Waite range reduction).
+
+   Concrete actions for the eml-chip agent:
+   a) Hook `certify_exhaustive_lowprec` into `model/accuracy_report.py` and `model/test_eml_compiler.py` to certify every compiled EML program (exp, ln, gelu, silu, sigmoid, softmax) exhaustively across all bf16 inputs against 256-bit Arb, pinpointing exact worst-case cancellation inputs.
+   b) For `model/hybrid_ternary_eml_asic.py` and `model/test_transformer_layer.py`, compare multi-step EML activations against `eml-certify`'s piecewise bf16 polynomials on ULP error vs gate/cycle budget.
+   c) Adopt `examples/eml-certify-ci.yml` as a CI regression gate for `model/eml_model.py` and `model/eml_compiler.py`.
+
+2. HARDWARE / SYNTHESIS LESSONS: `eml-fast-bilinear` v1.1.0 (13 Lean-Proved Depth-1 RTL Kernels + Yosys 0.69)
+   Path: /home/sachmeet/Documents/Kartar/Kartar2/ExperimentEML/EML-based Products/eml-fast-bilinear/
+   Files: rtl/*.v, yosys_synthesis_report.json, rtl_area_report.json
+
+   Why it helps eml-chip:
+   - Real Yosys 0.69 Xilinx 7-series synthesis revealed a critical silicon lesson: fewer source-level multiplications does NOT always mean fewer DSPs/cells when intermediate additions grow bit-width:
+       * cl30_21mult:        256 ->  96 DSP48E1 (big win)
+       * sym4_matmul_44mult: 232 -> 184 DSP48E1 (win)
+       * mat333_23mult:      108 ->  94 DSP48E1 (modest win)
+       * sym3_matmul_18mult:  96 -> 108 DSP48E1 (regression due to bit-width growth)
+   - If `docs/4090-scale-architecture.md` or `model/hybrid_ternary_eml_asic.py` adds structured bilinear / Winograd (`winograd_f23_4mult`, div=2 is a free `>>> 1`) / quaternion (`quat_8mult`) / complex 2x2 (`cmat2_21mult`) tiles, import the verified Verilog-2001 modules and always validate post-synthesis cell/DSP counts in Yosys rather than op counts.
+
+3. WORKLOAD BENCHMARKS: `eml-integrators` v1.1.0 (Symplectic MD / HMC / Quantum Trotter)
+   Path: /home/sachmeet/Documents/Kartar/Kartar2/ExperimentEML/EML-based Products/eml-integrators/
+   - Useful as concrete scientific vertical benchmarks for `docs/4090-full-verticals.md`, `model/full_4090_benchmarks.py`, and `model/throughput_model.py` (EML-5S quantum Trotter 8.84x lower error than Suzuki-4; FG-4A + EML-5S for MD/MLIP).

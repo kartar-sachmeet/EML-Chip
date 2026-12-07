@@ -1,0 +1,59 @@
+name: Certify EML chip kernels & RTL simulations
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  certify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install certification dependencies
+        run: python -m pip install --upgrade pip && python -m pip install "python-flint>=0.9" "numpy>=1.24" "torch>=2.2" pytest
+      - name: Run vendored eml-certify built-in 256-bit Arb checks
+        run: mkdir -p build/eml_certify_builtin && python model/third_party/eml_certify/eml_certify.py builtin --out-dir build/eml_certify_builtin
+      - name: Exhaustive bf16 Arb-256b certification of GF180 eml_model.py
+        run: python model/accuracy_report.py --require-arb --json build/bf16_arb_certificates.json
+      - name: Exhaustive bf16 Arb-256b certification of compiled e11m23 kernels
+        run: python model/test_eml_compiler.py
+      - name: Hybrid GF180 ASIC & piecewise bf16 tradeoff verification
+        run: python model/hybrid_ternary_eml_asic.py
+      - name: HybridTransformerLayer & piecewise activation certification
+        run: python model/test_transformer_layer.py
+      - name: Equal-footing roofline, EML-native & 6-workload LNS16 specialist suite
+        run: |
+          python model/throughput_model.py
+          python model/full_4090_benchmarks.py
+          python model/eml_native_experiment.py
+          python model/specialist_benchmark_suite.py
+
+  rtl-sim:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Icarus Verilog and Verilator
+        run: sudo apt-get update && sudo apt-get install -y iverilog verilator
+      - name: Install Python deps
+        run: python -m pip install --upgrade pip && python -m pip install "numpy>=1.24"
+      - name: Run bit-exact RTL simulations (GF180 unit, bf16 SIMD, complex lane, MP, SoC, cluster, bilinear)
+        run: |
+          make SIMULATION_SHELL= PYTHON=python tables
+          make SIMULATION_SHELL= PYTHON=python simulate-unit
+          make SIMULATION_SHELL= PYTHON=python simulate-bf16-simd
+          make SIMULATION_SHELL= PYTHON=python simulate-lns
+          make SIMULATION_SHELL= PYTHON=python simulate-conv
+          make SIMULATION_SHELL= PYTHON=python simulate-dot-demo
+          make SIMULATION_SHELL= PYTHON=python lane-sources
+          make SIMULATION_SHELL= PYTHON=python simulate-lane
+          make SIMULATION_SHELL= PYTHON=python simulate-real-lane
+          make SIMULATION_SHELL= PYTHON=python simulate-mp
+          make SIMULATION_SHELL= PYTHON=python simulate-soc
+          make SIMULATION_SHELL= PYTHON=python simulate-cluster
+          make SIMULATION_SHELL= PYTHON=python simulate-transformer-cluster
+          make SIMULATION_SHELL= PYTHON=python simulate-bilinear

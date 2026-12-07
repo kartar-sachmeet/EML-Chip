@@ -1,4 +1,7 @@
 build/
 __pycache__/
+.venv/
+runs/
 # Rendered layouts and exports (tens of MB, regenerated from the runs).
 layouts/
+.DS_Store

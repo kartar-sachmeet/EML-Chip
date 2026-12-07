@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import complex_eml_model as model
+import certify_support as cs
 import eml_compiler as compiler
 
 LANE_LATENCY = 49
@@ -227,9 +228,53 @@ def test_ml_kernels_and_report():
         print(f"{label:20s} {p.gate_count:7d} {len(p.bundles):8d} {p.slot_count:6d} {p.cycles:8d} {gpc:10.2f}")
 
 
+def test_exhaustive_bf16_arb_certification():
+    """Exhaustively certify compiled EML programs across finite bf16 inputs against 256-bit Arb."""
+    if not cs.HAS_ARB:
+        print("\nSkipping exhaustive bf16 Arb certification (python-flint not installed).")
+        return
+
+    ec = compiler.ExprCompiler(assume_bounded_real=True)
+    x = ec.var(1)
+
+    # Full-range exhaustive checks for compact kernels (1-5 gates), plus active-range
+    # exhaustive checks (every representable bf16 in domain) for deeper activation graphs.
+    specs = [
+        ("exp",       "exp(x)",                                            ec.exp(x),                       (-6.0, 6.0),    None,  0.55),
+        ("ln",        "ln(x)",                                             ec.log(x),                       (0.0625, 64.0), 0.02,  None),
+        ("ln_gt1",    "ln(x)",                                             ec.log(x),                       (1.125, 64.0),  0.02,  0.55),
+        ("rsqrt",     "rsqrt(x)",                                          ec.rsqrt(x),                     (0.0625, 64.0), 0.01,  0.55),
+        ("sigmoid",   "sigmoid(x)",                                        ec.sigmoid(x),                   (-6.0, 6.0),    0.005, 0.55),
+        ("softmax2",  "sigmoid(x)",                                        ec.softmax([x, ec.const(0.0)])[0], (-6.0, 6.0),  0.005, 0.55),
+        ("silu_pos",  "silu(x)",                                           ec.silu(x),                      (0.0625, 6.0),  0.02,  0.55),
+        ("silu_neg",  "silu(x)",                                           ec.silu(x),                      (-6.0, -0.0625), 0.005, 0.55),
+        ("fast_gelu", "x * sigmoid(1.702 * x)",                            ec.fast_gelu(x),                 (0.0625, 6.0),  0.02,  0.55),
+        ("gelu_tanh", "0.5*x*(1 + tanh(sqrt(2/pi)*(x + 0.044715*x**3)))",  ec.gelu(x),                      (0.0625, 6.0),  0.02,  0.55),
+        ("gelu_erf",  "gelu(x)",                                           ec.gelu(x),                      (0.0625, 6.0),  0.02,  1.00),
+    ]
+
+    print("\nExhaustive 256-bit Arb bf16 certification of compiled `e11m23` EML kernels:")
+    print(f"{'kernel':12s} {'gates':>5} {'inputs':>6} {'max_abs_err':>11} {'max_ulp':>10} {'worst_x':>10} {'grade'}")
+    for name, target_expr, expr, dom, err_bgt, ulp_bgt in specs:
+        prog = ec.compile([expr], lanes=1, latency=1, batch=1)
+        cert = cs.certify_compiled_e11m23_on_bf16(
+            f"e11m23_{name}", target_expr, prog, dom,
+            error_budget=err_bgt, ulp_budget=ulp_bgt,
+        )
+        ulp_str = f"{cert['max_ulp_err']:.2f}" if cert["max_ulp_err"] < 1e6 else f"{cert['max_ulp_err']:.2e}"
+        print(
+            f"{name:12s} {prog.gate_count:5d} {cert['num_inputs_tested']:6d} "
+            f"{cert['max_abs_err']:11.4e} {ulp_str:>10s} {cert['worst_x']:10.5g} {cert['epistemic_grade']}"
+        )
+        assert cert["epistemic_grade"] == "EXHAUSTIVE_BF16_ARB_256B", (
+            f"{name} failed exhaustive bf16 Arb certification: {cert}"
+        )
+
+
 if __name__ == "__main__":
     test_raw_circuit_optimizer()
     test_constant_slot_dedup()
     test_combined_primitives_and_edge_cases()
     test_ml_kernels_and_report()
+    test_exhaustive_bf16_arb_certification()
     print("\nPASS: all EML-SIMT compiler tests passed")
