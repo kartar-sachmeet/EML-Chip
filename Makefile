@@ -6,7 +6,7 @@ GENERATED := $(BUILD)/eml_tables.v $(BUILD)/eml_constants.vh
 # iverilog and cocotb come from the wafer.space chip template's Nix shell, reused here.
 SIMULATION_SHELL := nix develop $(abspath ../hardwired-classifier/chip) --command
 
-.PHONY: all tables accuracy certify benchmark-verticals simulate-unit simulate-bf16-simd simulate-lns simulate-conv simulate-dot-demo synthesize-lns tinytapeout-sources test-tinytapeout clean \
+.PHONY: all tables accuracy certify benchmark-verticals simulate-unit simulate-bf16-simd simulate-lns simulate-conv simulate-dot-demo simulate-systolic synthesize-lns tinytapeout-sources test-tinytapeout clean \
         lane-sources simulate-lane simulate-real-lane synthesize-real-lane simulate-mp simulate-soc simulate-hybrid-sm \
         simulate-cluster simulate-transformer-cluster synthesize-lane synthesize-mixed-mp simulate-hybrid synthesize-hybrid \
         simulate-bilinear synthesize-bilinear
@@ -70,8 +70,24 @@ simulate-dot-demo: $(BUILD)/lns/eml_lns_dot_demo_tb
 	$(SIMULATION_SHELL) vvp -n $< | tee $(BUILD)/lns/simulate_dot_demo.log
 	grep -q '^PASS' $(BUILD)/lns/simulate_dot_demo.log
 
-synthesize-lns: $(UNIT_RTL) $(GENERATED) rtl/bf16_lns16_conv.v rtl/eml_lns_unit.v rtl/eml_lns_cluster4.v $(BUILD)/lns/lns_unit_vectors.txt
+$(BUILD)/lns/lns_int32_systolic_tb: sim/lns_int32_systolic_tb.v rtl/lns_int32_systolic_8x8.v rtl/lns_mul_int32_pe.v
+	mkdir -p $(BUILD)/lns
+	$(SIMULATION_SHELL) iverilog -g2012 -o $@ sim/lns_int32_systolic_tb.v rtl/lns_int32_systolic_8x8.v rtl/lns_mul_int32_pe.v
+
+simulate-systolic: $(BUILD)/lns/lns_int32_systolic_tb
+	$(SIMULATION_SHELL) vvp -n $< | tee $(BUILD)/lns/simulate_systolic.log
+	grep -q '^PASS' $(BUILD)/lns/simulate_systolic.log
+
+synthesize-lns: $(UNIT_RTL) $(GENERATED) rtl/bf16_lns16_conv.v rtl/eml_lns_unit.v rtl/eml_lns_cluster4.v rtl/baselines/mac_baselines.v rtl/lns_mul_int32_pe.v rtl/lns_int32_systolic_8x8.v $(BUILD)/lns/lns_unit_vectors.txt
 	mkdir -p $(BUILD)/synth_lns
+	for mod in int4_mac_pe int8_mac_pe bf16_mac_pe fp16_mac_pe; do \
+	    $(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/baselines/mac_baselines.v; synth_xilinx -family xc7 -top $${mod}; tee -o $(BUILD)/synth_lns/xc7_$${mod}.txt stat"; \
+	    $(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/baselines/mac_baselines.v; synth -top $${mod} -flatten; abc -g NAND; tee -o $(BUILD)/synth_lns/asic_nand_$${mod}.txt stat"; \
+	done
+	$(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/lns_mul_int32_pe.v; synth_xilinx -family xc7 -top lns_mul_int32_pe; tee -o $(BUILD)/synth_lns/xc7_lns_mul_int32_pe.txt stat"
+	$(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/lns_mul_int32_pe.v; synth -top lns_mul_int32_pe -flatten; abc -g NAND; tee -o $(BUILD)/synth_lns/asic_nand_lns_mul_int32_pe.txt stat"
+	$(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/lns_int32_systolic_8x8.v rtl/lns_mul_int32_pe.v; synth_xilinx -family xc7 -top lns_int32_systolic_8x8; tee -o $(BUILD)/synth_lns/xc7_lns_int32_systolic_8x8.txt stat"
+	$(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/lns_int32_systolic_8x8.v rtl/lns_mul_int32_pe.v; synth -top lns_int32_systolic_8x8 -flatten; abc -g NAND; tee -o $(BUILD)/synth_lns/asic_nand_lns_int32_systolic_8x8.txt stat"
 	$(SIMULATION_SHELL) yosys -q -p "read_verilog -I$(BUILD) $(UNIT_RTL); synth_xilinx -family xc7 -top eml_unit; tee -o $(BUILD)/synth_lns/xc7_eml_unit.txt stat"
 	$(SIMULATION_SHELL) yosys -q -p "read_verilog rtl/bf16_lns16_conv.v; synth_xilinx -family xc7 -top bf16_lns16_conv; tee -o $(BUILD)/synth_lns/xc7_bf16_lns16_conv.txt stat"
 	$(SIMULATION_SHELL) yosys -q -p "read_verilog -I$(BUILD) rtl/eml_lns_unit.v $(UNIT_RTL); synth_xilinx -family xc7 -top eml_lns_unit; tee -o $(BUILD)/synth_lns/xc7_eml_lns_unit.txt stat"

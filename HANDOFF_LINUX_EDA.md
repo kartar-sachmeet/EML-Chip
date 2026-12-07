@@ -1,47 +1,28 @@
-# EML-Chip Handoff (Git Committed + Live RTL & Yosys 0.71 Verified on macOS)
+# EML-Chip Handoff (`v0.3.0-m4a-gpt2-systolic` — M4a GPT-2 124M + M7 8×8 Systolic Verified)
 
 **Date:** 2026-12-07  
-**Status:** Repository is under Git with a real initial commit; all hardware simulations (**Icarus Verilog 13.0**) AND gate/FPGA syntheses (**Yosys 0.71**) ran live on this Mac and passed with `0 mismatches`.
+**Git Remote:** `https://github.com/kartar-sachmeet/EML-Chip.git` (`origin`)  
+**Tags:** `v0.2.0-lns16-verified` (`a378ea5`), `v0.3.0-m4a-gpt2-systolic` (`HEAD`)
 
 ---
 
-## 1. Live-Verified RTL Simulations (macOS Icarus Verilog 13.0)
+## 1. Headline Accomplishments This Round
 
-| Target | Live Result | Log |
-|---|---|---|
-| `rtl/eml_unit.v` | **`331,268 / 331,268` vectors, `0 mismatches` — PASS** | `build/simulate_unit.log` |
-| `rtl/eml_bf16_simd.v` (16-lane `bf16` EML) | **`65,536` vector lanes, `0 mismatches` — PASS** | `build/simulate_bf16_simd.log` |
-| `rtl/eml_lns_unit.v` (bias-opt 11.03-kbit bipartite + FMAC) | **`21,766` vectors (5 modes + edges), `0 mismatches` — PASS** | `build/lns/simulate_lns.log` |
-| `rtl/bf16_lns16_conv.v` (`bf16 <-> LNS16` converter) | **`131,072 / 131,072` exhaustive words, `0 mismatches` — PASS** | `build/lns/simulate_conv.log` |
-| `rtl/eml_lns_dot_demo.v` (4-way interleaved FMAC schedule) | **`K=64`: 76 cyc (`0.842 MAC/cyc`), `K=256`: 268 cyc (`0.955 MAC/cyc`), 9 stalls, `0 mismatches` — PASS** | `build/lns/simulate_dot_demo.log` |
-| `rtl/bilinear/*.v` | **`4,400` scalar checks, `0 mismatches` — PASS** | `build/bilinear/simulate_bilinear.log` |
-
----
-
-## 2. Live Yosys 0.71 Synthesis Numbers (M2 Settled!)
-
-| Block | `DSP48E1` | `xc7` LUTs | `xc7` FFs | `RAMB18` | Flattened ASIC GE | Est. 7nm Area |
-|---|---:|---:|---:|---:|---:|---:|
-| `eml_unit` | 0 | 881 | 148 | 0 | 6,755 GE | 1,689 µm² |
-| `bf16_lns16_conv` | 0 | 119 | 17 | 0 | 978 GE | 244 µm² |
-| `eml_lns_unit` (private 11.03 kbit + FMAC) | 0 | 1,421 | 313 | 0 | 11,476 GE | 2,869 µm² |
-| `eml_lns_cluster4` (4 lanes sharing 1× LUT) | 0 | 1,673 | 406 | 0 | 13,467 GE | 3,367 µm² |
-
-- **M2 Conclusion:** Combinational logic compression in Yosys shrinks the entire 11.03-kbit bipartite LUT + FMAC datapath to **`+4,721 GE` (`0 BRAMs`, `0 DSPs`)**. Private lanes (`11,476 GE / FMAC/cyc`) beat 4-way time-multiplexed LUT sharing (`13,467 GE / FMAC/cyc`).
-
----
-
-## 3. Live Accuracy & Stress-Test Summary (`model/specialist_benchmark_suite.py`)
-
-- **Softmax regression root-caused & fixed (`228×` KL drop):** Unbiased RNE halving `(v2 + v2[1]) >>> 1` + bias-optimal `T0` cut ADD table bias `43×` (`+0.270 → -0.006 LSB`). With real hardware `bf16 ↔ LNS16` converters: normal `8×2048` `gen_KL = 1.73e-5`, flat `7.53e-6`, peaked `7.16e-6`.
-- **`K=4,096` dot product:** TREE `2.70e-3` (`0.999996`), **4-WAY HW `9.87e-3` (`0.999955`)**, SEQ `2.53e-2` (`0.999687`).
-- **Full-LNS Toy 2-Layer Char-LM (with REAL hardware converters at every boundary):** FP32 `15.4626` → PTQ ternary `18.3073` (`+2.8447`) → Full LNS+EML **4-WAY HW `15.4715` (`+0.0089`)**.
-- **Pure-PyTorch fast `int32` matmul (`torch_lns16_matmul_fast`):** `3.9 ms` for `16×256 @ 256×32` on CPU (`1.91e-6` = 1 FP32 ULP vs NumPy) — ready for `M4a` GPT-2 small!
-
----
-
-## 4. Next Steps
-
-1. **`M4a`:** Run pretrained **GPT-2 small** on WikiText-2 with `torch_lns16_matmul_fast` + real `bf16↔LNS16` converter + `LNS8`/`LNS4` weight sweep (`≤ 1%` PPL rise gate).
-2. **`M6`:** Run **ASAP7 OpenROAD P&R** on 1× `eml_unit`, 1× `eml_lns_unit`, and 1× `bf16_lns16_conv` to measure real post-PnR `µm²`, `Fmax`, and `pJ/op`.
-3. **Separate Linux/PDK track:** Vendor `hardwired-classifier`, re-check Tiny Tapeout on PDK `e8daeda7`, clean up `hybrid_pnr` slew/cap/KLayout DRC, and run `ngspice -b analog/az_softmax4_mc.spice`.
+1. **Tagged `a378ea5` (`v0.2.0-lns16-verified`) & Configured Remote `origin`** (`https://github.com/kartar-sachmeet/EML-Chip.git`).
+2. **Built `2.46 G MACs/s` C++17 OpenMP Bit-Exact `All-LNS16` Emulator (`model/fast_lns_kernel.cpp`, `model/fast_lns.py`):**
+   - `69×` faster than `3.4e7 MACs/s` (`0.00e+00` bit-exact diff vs Python reference), plus `42.6 G MACs/s` for `LogMul-Int32`.
+3. **Like-for-Like Yosys 0.71 Synthesis Against Conventional MACs (`rtl/baselines/mac_baselines.v`, `rtl/lns_mul_int32_pe.v`):**
+   - `int4_mac_pe`: `629 GE` (1 DSP) | `int8_mac_pe`: `1,159 GE` (1 DSP) | `bf16_mac_pe`: `2,930 GE` (1 DSP) | `fp16_mac_pe`: `3,492 GE` (1 DSP)
+   - **`lns_mul_int32_pe` (Log-Mul `LNS12×8` + `INT32` Acc):** **`1,189 GE` (`0` DSP, `163` xc7 LUTs)** — **`1.03×` `INT8` MAC, `0.41×` `BF16` MAC, `0.10×` `eml_lns_unit` (`11,476 GE`)**!
+4. **M7 `8×8` Output-Stationary Systolic Reuse Tile (`rtl/lns_int32_systolic_8x8.v`, `sim/lns_int32_systolic_tb.v`):**
+   - Verified bit-exact in Icarus Verilog (`K=64`: `4,096` MACs in `79` cycles = **`51.85 MAC/cyc`, `81.0%` utilization incl. fill/drain tails, `0.35 B/MAC` SRAM traffic, `64/64` accumulators exact, `0 mismatches`**).
+   - Yosys 0.71 measured full 64-PE array + skew/pipeline registers + mux at **`96,003 GE` (`1,500 GE/PE` = `+26.2%` hardware reuse overhead, `0` DSPs)**.
+   - Corrected M6/M7 energy model (`GDDR6 = 60 pJ/B`, vs RTX 4090 INT8 `1.47 TOPS/W`): `8×8` systolic breaks even (`1.45 TOPS/W`), and `16×16` systolic (`LNS8×4`, `0.14 B/MAC`) projects **`3.25 TOPS/W` (`2.21×` RTX 4090 INT8)**.
+5. **M4a Pretrained OpenAI GPT-2 Small (`124M`) on WikiText-2 (`ctx=1024`, `8,192` tokens, `model/m4a_gpt2_pilot.py`):**
+   - **LayerNorm `(x - mean)` Cancellation Probe:** Across all 12 GPT-2 layers, only `0.001%–0.003%` of values fall in `<0.1%` near-mean zone; worst-layer cosine similarity is **`0.999995`** even for Pure-`LNS16` LayerNorm.
+   - **WikiText-2 Perplexity (`FP16` ref = `32.3719`, `INT8` = `32.5582 (+0.58%)`, `INT4 g64` = `37.8660 (+16.97%)`):**
+     - `All-LNS16` (`4-Way` HW + Pure-`LNS16` LN): **`32.4233 (+0.16%)` — PASS (`≤ +1%`), beats `INT8`!**
+     - `All-LNS16` (`4-Way` HW + `BF16`-Sub LN): **`32.4039 (+0.10%)` — PASS (`≤ +1%`)**
+     - `LogMul+Int32` (`LNS12×12 g64`) + `BF16` EML: **`32.3849 (+0.04%)` — PASS (`≤ +1%`)**
+     - **`LogMul+Int32` (`LNS12×LNS8 g64`) + `BF16` EML (`8×8` Tile):** **`32.3352 (-0.11%)` — PASS (`≤ +2%`), beats `INT8` & matches `FP16`!**
+     - `LogMul+Int32` (`LNS12×LNS4 g64`) + `BF16` EML: **`35.7048 (+10.30%)` — beats RTN `INT4` (`37.8660`) by `6.7` percentage points!**

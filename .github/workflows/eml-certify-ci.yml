@@ -49,6 +49,7 @@ jobs:
           make SIMULATION_SHELL= PYTHON=python simulate-lns
           make SIMULATION_SHELL= PYTHON=python simulate-conv
           make SIMULATION_SHELL= PYTHON=python simulate-dot-demo
+          make SIMULATION_SHELL= PYTHON=python simulate-systolic
           make SIMULATION_SHELL= PYTHON=python lane-sources
           make SIMULATION_SHELL= PYTHON=python simulate-lane
           make SIMULATION_SHELL= PYTHON=python simulate-real-lane
