@@ -113,33 +113,46 @@ MtailU tailu nbias 0 0 nfet_03v3 W=10u L=4u
 .control
 set wr_vecnames
 set wr_singlescale
+set rndseed = 42
 let n_trials = 30
 let sigma_vth = 1.5811e-3
 let trial = 0
 echo "trial p0_az p1_az p2_az p3_az p0_raw p1_raw p2_raw p3_raw pwr_uw" > build/analog/az_softmax4_mc.dat
 
 dowhile trial < n_trials
-  let m0 = gauss(0, sigma_vth, 3)
-  let m1 = gauss(0, sigma_vth, 3)
-  let m2 = gauss(0, sigma_vth, 3)
-  let m3 = gauss(0, sigma_vth, 3)
-  alterparam dvth0 = $&m0
-  alterparam dvth1 = $&m1
-  alterparam dvth2 = $&m2
-  alterparam dvth3 = $&m3
-  reset
+  let m0 = sigma_vth * sgauss(0)
+  let m1 = sigma_vth * sgauss(0)
+  let m2 = sigma_vth * sgauss(0)
+  let m3 = sigma_vth * sgauss(0)
+  alter Vmis0 = $&m0
+  alter Vmis1 = $&m1
+  alter Vmis2 = $&m2
+  alter Vmis3 = $&m3
+  alter VmisU0 = $&m0
+  alter VmisU1 = $&m1
+  alter VmisU2 = $&m2
+  alter VmisU3 = $&m3
   tran 200n 55u
   let isum_az  = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3)
   let isum_raw = i(VamU0) + i(VamU1) + i(VamU2) + i(VamU3)
-  meas tran p0_az  find par('i(Vam0)/isum_az')  at=50u
-  meas tran p1_az  find par('i(Vam1)/isum_az')  at=50u
-  meas tran p2_az  find par('i(Vam2)/isum_az')  at=50u
-  meas tran p3_az  find par('i(Vam3)/isum_az')  at=50u
-  meas tran p0_raw find par('i(VamU0)/isum_raw') at=50u
-  meas tran p1_raw find par('i(VamU1)/isum_raw') at=50u
-  meas tran p2_raw find par('i(VamU2)/isum_raw') at=50u
-  meas tran p3_raw find par('i(VamU3)/isum_raw') at=50u
-  meas tran pwr_uw find par('3.3 * (isum_az + 20e-9) * 1e6') at=50u
+  let v_p0_az  = i(Vam0) / isum_az
+  let v_p1_az  = i(Vam1) / isum_az
+  let v_p2_az  = i(Vam2) / isum_az
+  let v_p3_az  = i(Vam3) / isum_az
+  let v_p0_raw = i(VamU0) / isum_raw
+  let v_p1_raw = i(VamU1) / isum_raw
+  let v_p2_raw = i(VamU2) / isum_raw
+  let v_p3_raw = i(VamU3) / isum_raw
+  let v_pwr_uw = 3.3 * (isum_az + 20e-9 + 5e-9) * 1e6
+  meas tran p0_az  find v_p0_az  at=50u
+  meas tran p1_az  find v_p1_az  at=50u
+  meas tran p2_az  find v_p2_az  at=50u
+  meas tran p3_az  find v_p3_az  at=50u
+  meas tran p0_raw find v_p0_raw at=50u
+  meas tran p1_raw find v_p1_raw at=50u
+  meas tran p2_raw find v_p2_raw at=50u
+  meas tran p3_raw find v_p3_raw at=50u
+  meas tran pwr_uw find v_pwr_uw at=50u
   echo "$&trial $&p0_az $&p1_az $&p2_az $&p3_az $&p0_raw $&p1_raw $&p2_raw $&p3_raw $&pwr_uw" >> build/analog/az_softmax4_mc.dat
   let trial = trial + 1
 end

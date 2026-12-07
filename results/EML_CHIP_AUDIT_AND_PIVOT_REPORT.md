@@ -89,3 +89,33 @@ Stop looking at places where **FLOPs** are the bottleneck. Look at software and 
    - **Shootout A (Complex-EML Differentiable Symbolic Regression + Decompiler vs PySR & KAN):** Pit a 200-line complex-`eml` sparse/Gumbel DAG learner + `eml/decompiler.py` head-to-head against **PySR** and **KAN** on 20 **AI Feynman / SRBench** equations (with noise and negative-domain crossovers). Measure exact symbolic recovery rate and time-to-discovery.
    - **Shootout B (Quantum / Non-Commuting Gate Synthesis vs Qiskit / BQSKit):** Pit `ExperimentEML`'s GateNet / Pauli / Grover compiler head-to-head against **Qiskit `transpile(optimization_level=3)`** and **BQSKit** on real NISQ two-qubit (`CZ`/`CX`) gate count & circuit depth — because on real quantum hardware, cutting 22% of gates directly improves physical fidelity!
    - **Shootout C (ZK Single-Table `eml` Transcendentals vs Halo2 / LogUp Multi-Table):** Count total lookup table rows + prover time for Black-Scholes / Softmax / AMM pricing via one 16-bit certified `eml` table + Lean-compressed `eml` DAGs vs standard multi-table or polynomial ZK circuits.
+
+---
+
+## Part III — Final Killswitch Closure & Official 3-Survivor Mandate (2026-12-07)
+
+All remaining hardware and software killswitches have now been executed with real tools (`ngspice-45`, GF180MCU BSIM4 `sm141064.ngspice`, `yosys`, `qiskit==2.6.3`, `bqskit==1.2.1`, `pykan==0.2.8`, `Lean 4.19.0`). **8 of 11 candidate bets are permanently retired; future work is restricted exclusively to the 3 verified winners below.**
+
+### 1. All 6 Digital EML Chip Niches — KILLED
+- **Long-Context Attention SFU (`MUFU.EX2`) & Edge 3DGS (`exp(-d²/2)`):** A standalone `128×7b` (`896-bit`) `bf16 exp2(x)` LUT hits `max_ulp = 1` across all `34,300` in-range `bf16` inputs in `~300–500 GE` (1 cycle) — **`13×–20×` smaller** than `eml_unit` (`6,755 GE`, 4 cycles).
+- **DO-254 Space/Avionics & Complex Wave/SAR/Ultrasound:** At `FP32`-grade (`e11m23`), `eml_real_lane`/`eml_lane` stop being multiplierless (`13–44 DSP48E1`, `10,824 LUT`) and lose `~10×` to `0-DSP` formally verified `CORDIC`.
+- **Log-Domain Probabilistic / Pair-HMM:** Non-negative probabilities delete `eml_unit` + `logsubexp` (`10 kbit`), leaving textbook 1995 `Log-MAP` (`5 kbit` `logaddexp`) against silicon-proven `EinChip` (CICC '26) and Illumina DRAGEN.
+- **0-DSP FPGA Soft-IP (`MXLNS8 Q4.3`):** `-13%` LUTs and `0%` PPL edge over standard `OCP MXFP8 E4M3` is too marginal to justify a non-standard format.
+
+### 2. Hardware Survivor #1 (`eml-chip`) — GF180MCU `N=16` Vittoz-PTAT + Parallel-AZ Analog Softmax — **PASS**
+Reproducible script: `analog/killtest_bet1_analog_softmax.py` | Archived JSON: `results/bet1_analog_softmax_killswitch.json`
+- Fixed non-random Monte Carlo loop in `analog/az_softmax4_mc.spice` (`sgauss(0)` + `alter`): 30-trial GF180MCU `27°C` MC verified **`9.52` bits AZ vs `6.25` bits uncalibrated** @ `0.15 µW`.
+- **500 real GF180MCU BSIM4 transient SPICE runs** across **5 PVT corners** (`tt 27°C 3.3V`, `ss -20°C 3.0V`, `ss +85°C 3.0V`, `ff -20°C 3.6V`, `ff +85°C 3.6V`) with real NMOS + PMOS Pelgrom mismatch and a **real 6T Vittoz CMOS PTAT generator** (`0.28–0.43 µW`):
+  - **`N=16` PTAT + parallel PMOS cal (`55 µs`):** **`7.20 b` overall ENOB**, **`6.61 b` worst-corner ENOB** (`ff -20°C 3.6V`, passes `≥ 5.5 b`), **`100.0%` Top-1** across all 5 corners, **`50.10 pJ/op`** (`0.91 µW` @ `18.2 kHz`).
+  - **vs. Yosys-synthesized GF180 digital 8-bit LUT `softmax(16)` (`3,481 GE`) + 16-ch 180nm 8-bit SAR ADC (`102–205 pJ`):** **`8.7×`** lower energy at ultra-conservative `15 fJ/GE` (`1.8V`), **`21.5×–23.5×`** at standard `35 fJ/GE` (`1.8V`), and **`~65×`** at `3.3V`.
+  - *(Note: Slow sequential 1-source calibration took `374.5 pJ` / `2.88×` for only `+0.06 b` worst-corner ENOB and is retired. Scope: strictly ADC-free Analog IMC / Always-On Sensor heads `N ≤ 16`, relying on Vittoz PTAT + Gilbert–Mead translinear physics rather than `eml(a,b)`.)*
+
+### 3. Software Survivors #1 & #2 (`ExperimentEML`) — Audited Results
+- **KILLED:** Complex-EML Differentiable Symbolic Regression (`0/12` OOD `≥ 0.95` vs `Real-GP` `8/12`), Single-Table ZK-SNARK LogUp (`0.01×–0.04×` pure / `0.84×–1.01×` hybrid), and NISQ `{CX, U3}` synthesis (`0/12` wins).
+- **SURVIVOR #1 (Fault-Tolerant Discrete Clifford+T Quantum Synthesis):** `12` wins / `8` ties / `0` losses (`3.56×` fewer T-gates vs `Qiskit 2.6.3` Ross-Selinger + `OptimizeCliffordT`; `63×–85×` on black-box `QFT_2/Toffoli/Fredkin`; `0 T` vs `9,372–32,853 T` on 4q Shor `U_a mod 15`).
+- **SURVIVOR #2 (Lean-4 Single-Lemma Monotone `eml` Interval Certification):** `EML.MonotoneIntervals` builds with zero `sorry`, hitting `10/10` exact `1.000×` native width on strictly-positive FPBench/ML/Physics benchmarks with a `33-line` TCB + 635 Lean-4 rewrite laws.
+
+### 4. Active Roadmap (Only What Works)
+1. **`eml-chip` (Analog Silicon):** Add 16-ch comparator / IMC bitline interface to `analog/killtest_bet1_analog_softmax.py` and lay out a compact GF180MCU / Tiny Tapeout analog macro for `N=16` Vittoz-PTAT + Parallel-AZ Softmax.
+2. **`ExperimentEML` (FT Quantum):** Scale `GateNet` to 3-qubit Clifford+T (`8×8` unitaries) and benchmark vs PyZX / T-par / Qiskit Ross-Selinger.
+3. **`ExperimentEML` (Formal Verification):** Add computable `Float`/rational interval reflection (`eml_bound` tactic) on top of `EML.MonotoneIntervals`.
