@@ -1,6 +1,6 @@
 * Audited GF180MCU 16-Ch Auto-Zeroed Subthreshold Softmax-Threshold Back-End
 * Mode=ptat_res | Corner=tt_27C_3v3 (typical, 27.0C, 3.3V) | T_frame=60.0us
-* ZERO ideal current sources | ZERO ideal startup pulses | ZERO behavioral B-sources
+* Self-biased PTAT mirrors; ideal Vcm=0.65V DC reference, ideal clock sources & fixed per-vector R_in{k} remain
 .include "/home/sachmeet/Documents/Kartar/Opportunities/hardwired-classifier/chip/gf180mcu/gf180mcuD/libs.tech/ngspice/design.ngspice"
 .lib "/home/sachmeet/Documents/Kartar/Opportunities/hardwired-classifier/chip/gf180mcu/gf180mcuD/libs.tech/ngspice/sm141064.ngspice" typical
 .temp 27.0

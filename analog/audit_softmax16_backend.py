@@ -1,31 +1,26 @@
 """Audited Transistor-Level GF180MCU BSIM4 Verification: 16-Channel Auto-Zeroed Subthreshold Softmax-Threshold Back-End.
 
-Directly incorporates EVERY critical and major finding from the dual-partner (Claude + GPT) audit:
+Incorporates Round-1 & Round-2 dual-partner (Claude + GPT) audit findings and archives the block as a clean negative result:
   1. Honest naming & scope: "16-Channel Auto-Zeroed Subthreshold Softmax-Threshold Back-End"
-     (NOT a "complete IMC macro"). Explicitly separates back-end energy from external bitline charging.
-  2. ZERO ideal bias current sources & ZERO ideal startup pulses:
-       - Real 4T Vittoz beta-multiplier + real 2T+1C zero-static-power POR start-up (`C_su=200fF`)
-         started from a cold 0 -> Vdd ramp across ALL 7 GF180 corners (`tt, ss, ff, fs, sf`, -40C..+125C).
-       - `I_tail` (~80 nA), `I_cal` (~5 nA), and `I_th` (~20 nA = 0.25*I_tail) are ALL mirrored
-         directly from the real on-chip PTAT (`pt_g1`, `pt_g2`).
-  3. 100% mismatch coverage on EVERY analog device (with independent random seeds):
-       - All 4 PTAT FETs + R_ptat (+/-1% local + +/-10% corner shift), Mtail, all 16 core NMOS,
-         all 16 PMOS cal mirrors, all 16 PMOS sense diodes + copy mirrors, and all 16 NMOS threshold sinks.
-  4. Real A/B Input-Stage Control (ZERO ideal behavioral `B` multipliers!):
-       - Control A: External Fixed-Voltage Logits (NO PTAT input scaling) -> honest temperature drift.
-       - Mode B: Real PTAT-Mirrored Current-Resistor Input Stage (`Mp_in` mirroring real `I_ptat`
-         into matched on-chip resistor `R_in`, with real PMOS & resistor mismatch!).
-  5. Strict 60 us back-to-back timing (`phi_az 0..23us`, `phi_ev 24..58us`, `phi_cmp 44..58us`,
-     period=60us) verified over 4 consecutive alternating Wake/Noise frames (240 us) with +/-50 mV
-     supply ripple, checking MAX/MIN `v(wake_cpu)` across the ENTIRE compare window (glitch check!).
-  6. Disjoint out-of-sample `alpha` calibration + Decision-Boundary ROC Sweep (`p_0` in 0.11..0.45
-     + adversarial 2-way tie `p_0=p_1=0.28`) recording actual comparator current margins `I_mir - I_th`
-     + 300-trial independent 7-corner MC on Noise (`p_0=0.15`) and Wake (`p_0=0.35`) for <1% 95% CI.
-  7. Equal-footing energy comparison:
-       - Real Yosys synthesis of BOTH a minimal threshold-only digital baseline (`max + exp LUT + sum
-         + shift compare`, NO multiplier, NO reciprocal LUT!) AND full 8-bit digital softmax(16).
-       - Explicitly tabulates back-end energy vs frame period (`30/60/100 us`) and explicitly shows
-         external 2 pF bitline charging energy (26-95 pJ) separately.
+     (NOT a "complete IMC macro"). Separates back-end energy from external bitline charging.
+  2. Self-biased PTAT current mirrors (ideal Vcm = 0.65 V reference, ideal clock sources, and
+     fixed per-vector input resistors R_in{k} remain — NOT "zero ideal"):
+       - 4T Vittoz beta-multiplier + 2T+1C zero-static-power POR start-up (`C_su=200fF`) from a
+         cold 0 -> Vdd ramp across 7 GF180 corners (`tt, ss, ff, fs, sf`, -40C..+125C).
+       - NOTE: Under 16x `Mp_in` gate loading on `pt_g2`, this one-shot POR start-up FAILS
+         deterministically at the two slow-PMOS corners (`ss_-40C` and `fs_27C`).
+  3. 100% Pelgrom mismatch on analog FETs + +/-1% local / +/-10% corner poly resistor shifts.
+  4. A/B Input-Stage Control:
+       - Control A (`fixed_v`): Uncompensated fixed voltage sources -> shows +/- temperature drift.
+       - Mode B (`ptat_res`): PMOS `Mp_in` mirroring `I_ptat` into fixed per-vector `R_in{k}`
+         returned to ideal `Vcm = 0.65 V` (`119-195 MOhm` total poly resistance -> area-prohibitive).
+  5. Strict 60 us frame window (`phi_az`, `phi_ev`, `phi_cmp` inside 60 us), 1-trace (`n=1`, `tt`)
+     4-frame alternating + +/-50 mV 100 kHz Vdd ripple check (Frame 0 fails; no transient noise sim).
+  6. Disjoint `alpha` fit at `p0=0.31` (leaves +0.03..+0.05 threshold offset; cause between RC
+     settling, static mirror transfer error, and output resistance not isolated by DC `.op`),
+     12-point ROC sweep (`n=20` attempted/pt), and 7-corner PVT sweep (`43` attempted/corner).
+  7. See `analog/measure_gf180_digital_baseline.py` and `results/gf180_digital_sta_summary.json`
+     for the VCD + OpenSTA GF180 Foundry (`fd_sc_mcu7t5v0`, 3.3V & 1.8V) digital comparison.
 """
 
 from __future__ import annotations

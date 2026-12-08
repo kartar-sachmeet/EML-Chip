@@ -92,9 +92,9 @@ Stop looking at places where **FLOPs** are the bottleneck. Look at software and 
 
 ---
 
-## Part III — Final Killswitch Closure & Official 3-Survivor Mandate (2026-12-07)
+## Part III — Digital Niche Killswitches & Analog Archival Closure (2026-12-07 / 2026-12-08)
 
-All remaining hardware and software killswitches have now been executed with real tools (`ngspice-45`, GF180MCU BSIM4 `sm141064.ngspice`, `yosys`, `qiskit==2.6.3`, `bqskit==1.2.1`, `pykan==0.2.8`, `Lean 4.19.0`). **8 of 11 candidate bets are permanently retired; future work is restricted exclusively to the 3 verified winners below.**
+All remaining hardware candidates in `eml-chip` have been tested and **archived as clean negative results** (a reliable `≥ 5×` hardware advantage was not demonstrated).
 
 ### 1. All 6 Digital EML Chip Niches — KILLED
 - **Long-Context Attention SFU (`MUFU.EX2`) & Edge 3DGS (`exp(-d²/2)`):** A standalone `128×7b` (`896-bit`) `bf16 exp2(x)` LUT hits `max_ulp = 1` across all `34,300` in-range `bf16` inputs in `~300–500 GE` (1 cycle) — **`13×–20×` smaller** than `eml_unit` (`6,755 GE`, 4 cycles).
@@ -102,52 +102,66 @@ All remaining hardware and software killswitches have now been executed with rea
 - **Log-Domain Probabilistic / Pair-HMM:** Non-negative probabilities delete `eml_unit` + `logsubexp` (`10 kbit`), leaving textbook 1995 `Log-MAP` (`5 kbit` `logaddexp`) against silicon-proven `EinChip` (CICC '26) and Illumina DRAGEN.
 - **0-DSP FPGA Soft-IP (`MXLNS8 Q4.3`):** `-13%` LUTs and `0%` PPL edge over standard `OCP MXFP8 E4M3` is too marginal to justify a non-standard format.
 
-### 2. Hardware Survivor #1 (`eml-chip`) — GF180MCU `N=16` Vittoz-PTAT + Parallel-AZ Analog Softmax — **PASS**
-Reproducible script: `analog/killtest_bet1_analog_softmax.py` | Archived JSON: `results/bet1_analog_softmax_killswitch.json`
-- Fixed non-random Monte Carlo loop in `analog/az_softmax4_mc.spice` (`sgauss(0)` + `alter`): 30-trial GF180MCU `27°C` MC verified **`9.52` bits AZ vs `6.25` bits uncalibrated** @ `0.15 µW`.
-- **500 real GF180MCU BSIM4 transient SPICE runs** across **5 PVT corners** (`tt 27°C 3.3V`, `ss -20°C 3.0V`, `ss +85°C 3.0V`, `ff -20°C 3.6V`, `ff +85°C 3.6V`) with real NMOS + PMOS Pelgrom mismatch and a **real 6T Vittoz CMOS PTAT generator** (`0.28–0.43 µW`):
-  - **`N=16` PTAT + parallel PMOS cal (`55 µs`):** **`7.20 b` overall ENOB**, **`6.61 b` worst-corner ENOB** (`ff -20°C 3.6V`, passes `≥ 5.5 b`), **`100.0%` Top-1** across all 5 corners, **`50.10 pJ/op`** (`0.91 µW` @ `18.2 kHz`).
-  - **vs. Yosys-synthesized GF180 digital 8-bit LUT `softmax(16)` (`3,481 GE`) + 16-ch 180nm 8-bit SAR ADC (`102–205 pJ`):** **`8.7×`** lower energy at ultra-conservative `15 fJ/GE` (`1.8V`), **`21.5×–23.5×`** at standard `35 fJ/GE` (`1.8V`), and **`~65×`** at `3.3V`.
-  - *(Note: Slow sequential 1-source calibration took `374.5 pJ` / `2.88×` for only `+0.06 b` worst-corner ENOB and is retired. Scope: strictly ADC-free Analog IMC / Always-On Sensor heads `N ≤ 16`, relying on Vittoz PTAT + Gilbert–Mead translinear physics rather than `eml(a,b)`.)*
-
-### 3. Software Survivors #1 & #2 (`ExperimentEML`) — Audited Results
-- **KILLED:** Complex-EML Differentiable Symbolic Regression (`0/12` OOD `≥ 0.95` vs `Real-GP` `8/12`), Single-Table ZK-SNARK LogUp (`0.01×–0.04×` pure / `0.84×–1.01×` hybrid), and NISQ `{CX, U3}` synthesis (`0/12` wins).
-- **SURVIVOR #1 (Fault-Tolerant Discrete Clifford+T Quantum Synthesis):** `12` wins / `8` ties / `0` losses (`3.56×` fewer T-gates vs `Qiskit 2.6.3` Ross-Selinger + `OptimizeCliffordT`; `63×–85×` on black-box `QFT_2/Toffoli/Fredkin`; `0 T` vs `9,372–32,853 T` on 4q Shor `U_a mod 15`).
-- **SURVIVOR #2 (Lean-4 Single-Lemma Monotone `eml` Interval Certification):** `EML.MonotoneIntervals` builds with zero `sorry`, hitting `10/10` exact `1.000×` native width on strictly-positive FPBench/ML/Physics benchmarks with a `33-line` TCB + 635 Lean-4 rewrite laws.
-
-### 4. Active Roadmap (Only What Works)
-1. **`eml-chip` (Analog Silicon):** Add 16-ch comparator / IMC bitline interface to `analog/killtest_bet1_analog_softmax.py` and lay out a compact GF180MCU / Tiny Tapeout analog macro for `N=16` Vittoz-PTAT + Parallel-AZ Softmax.
-2. **`ExperimentEML` (FT Quantum):** Scale `GateNet` to 3-qubit Clifford+T (`8×8` unitaries) and benchmark vs PyZX / T-par / Qiskit Ross-Selinger.
-3. **`ExperimentEML` (Formal Verification):** Add computable `Float`/rational interval reflection (`eml_bound` tactic) on top of `EML.MonotoneIntervals`.
-
 ---
 
-## Part IV — Dual-Partner Analog Audit & Final Hardware Closure (2026-12-08)
+## Part IV — Round-1 & Round-2 Dual-Partner Audit of the GF180MCU Softmax-Threshold Back-End (Archived Negative Result)
 
-An external dual-partner audit (Claude + GPT) identified critical methodological flaws in both `analog/killtest_bet1_analog_softmax.py` (cited in `v0.5.0`) and the initial `analog/imc_softmax16_macro.py` prototype:
-- Ideal behavioral `B_imc` input multiplication cancelling temperature by construction; ideal DC `Ibias`/`Ical` sources and ideal `I_pt_kick` startup pulse; 5T (not 6T) PTAT; partial mismatch coverage (omitting PTAT/tail/sense-diode devices); in-sample `α` calibration; wide-margin (`p0 = 0.473`) test vector that could not fail; omitted `2 pF` bitline charging energy (`26–95 pJ`); full-softmax digital baseline instead of threshold-only; and `phi_ev`/`phi_cmp` extending past the `60 µs` energy window.
+**Scripts & Data:** `analog/audit_softmax16_backend.py`, `analog/measure_gf180_digital_baseline.py`, `analog/softmax16_threshold_backend.spice`, `results/audited_softmax16_backend_summary.json`, `results/gf180_digital_sta_summary.json` *(superseding `analog/killtest_bet1_analog_softmax.py` and `analog/imc_softmax16_macro.py`, which used ideal bias/startup/behavioral sources and an unrepresentative baseline).*
 
-### Re-Built & Re-Run Without Cheats (`analog/audit_softmax16_backend.py`, `1,052` GF180MCU BSIM4 Runs)
-We renamed the block accurately to **16-Channel Auto-Zeroed Subthreshold Softmax-Threshold Back-End** (`analog/softmax16_threshold_backend.spice`), eliminated **all** ideal bias sources, startup pulses, and `B`-sources (using a real self-biased **6T+1C Vittoz PTAT** = 4T loop + 2T+1C zero-static-power POR start-up from cold `0 → Vdd` ramp mirroring `I_tail`/`I_cal`/`I_th`), injected **100% Pelgrom mismatch on every analog FET + resistors**, calibrated `α` out-of-sample on `p0 = 0.31`, enforced strict back-to-back `60 µs` windows with full-window glitch detection, and synthesized a minimal **threshold-only digital baseline** (`digital_softmax_thresh16_8b.v`, `2,944 GE`, no multiplier/reciprocal LUT) in Yosys. Full archived JSON: `results/audited_softmax16_backend_summary.json`.
+### 1. Exact Circuit Scope & Remaining Idealizations
+- **What is transistor-level:** 16-branch switched-cap auto-zeroed subthreshold NMOS softmax core (`C_az = 500 fF`), parallel PMOS calibration mirrors, 1:1 PMOS sense/copy mirrors, ratiometric NMOS threshold sinks (`W_th / W_tail = 7.6 / 32 = 0.2375`), 20 nA current-starved pre-inverters + clocked CMOS buffers (`FLAG[15:0]`), 16-input CMOS `WAKE_CPU` OR-tree, and a self-biased **6T+1C Vittoz PTAT** (`4T` loop + `2T+1C` one-shot `200 fF` POR start-up from a cold `0 → Vdd` ramp) with Pelgrom `Vth`/`W` mismatch on all analog FETs and `±1%` local / `±10%` corner poly-resistor variation.
+- **What remains idealized (NOT "zero ideal"):** An **ideal `Vcm = 0.65 V` DC voltage reference**, **ideal clock voltage sources**, **fixed per-vector input resistors `R_in{k}`** (`17` poly resistors totaling `119.37 MΩ` at `p0 = 0.35`, up to `~195 MΩ` on higher-contrast vectors — not a programmable DAC/crossbar), and **no transient thermal/flicker noise simulation** or clocked regenerative latch / Schmitt trigger.
+- **Physical Area — UNKNOWN (Withdrawn):** The earlier `0.0252 mm²` estimate is **withdrawn** (`5×–15×` too low: `119–195 MΩ` of GF180MCU poly resistance alone occupies roughly `0.10–0.39 mm²` before MIM caps, DNW spacing, or routing).
 
-#### Honest Audited Findings (Reporting Every Failure Loudly)
-1. **Decision-Boundary ROC Sweep (`tt 27°C`, `240` runs, 100% FET+R mismatch, real PTAT-resistor input stage):**
-   - Clean `0.0%` wake for `p0 ≤ 0.22` (`Imarg0 = -8.85` to `-2.82 nA`, `~44 pJ`), `5.3%` at `0.24`, **`50.0%` at `0.28`** (`+0.03` threshold shift from input-stage Early effect / RC settling), `95.0%` at `0.35` (`Imarg0 = +3.59 / -0.07 nA`, `99.6 pJ`), `100.0%` at `0.45` (`Imarg0 = +8.36 / +4.08 nA`, `68.2 pJ`); adversarial 2-way tie `0.28/0.28`: `75.0%` wake, `15.0%` exact both-flags, `45.0%` Top-1.
-   - Honest ENOB vs `0.25` threshold full-scale: **`3.23–4.93 bits`** (`5.23–6.93 bits` vs `1.0` FS).
-2. **7-Corner Industrial/Automotive PVT (`tt`, `ss -40/+125°C`, `ff -40/+125°C`, `fs`, `sf`, `812` runs):**
-   - **`ptat_res` (`301` trials/scenario):** `noise_p015` = **`298/298` (`100.0%`, 95% err UB `≤ 1.00%`, Top-1 `76.2%`)**, **BUT `wake_p035` = `202/297` (`68.0%`) — FAILS on `ss -40°C` (`0.0%`, `I_tail = 3.7 nA`, `2,132 pJ`) and `fs 27°C` (`0.0%`, `I_tail = 13.2 nA`)** because hanging `16× Mp_in` directly on `pt_g2` starved the `200 fF` POR start-up!
-   - **Uncompensated `fixed_v` control (`105` trials/scenario):** Starts cleanly on all 7 corners (`I_tail = 47–108 nA`), **BUT** suffers real temperature drift: `wake_p035` drops to **`60.0%` at `ss +125°C`** (`Imarg0 = -0.31 nA`) and `noise_p015` suffers **`20.0%` false wakes at `ff -40°C`**, proving PTAT compensation is genuinely required over `-40°C..+125°C`.
-3. **4-Frame Back-to-Back Alternating (`60 µs`) + `±50 mV` 100 kHz PSRR Ripple:**
-   - Frame 0 (Wake): **FAIL** (`0.000 V`, still settling from `pt_g2` startup load); Frames 1 (Noise), 2 (Wake, `3.251–3.350 V`), 3 (Noise, `0.000 V`): **PASS** (zero glitches once settled).
-4. **Equal-Footing Energy & Frame-Time Dependence:**
-   - `T_frame = 30 µs`: **FAIL (`0.0%` wake — too fast to settle)**.
-   - `T_frame = 60 µs`: `90.0%` wake, **`118.6 pJ`** (`1.98 µW`); `T_frame = 100 µs`: `100.0%` wake, **`182.8 pJ`** (`1.83 µW`).
-   - vs. Equal-Task Yosys Threshold-Only Digital (`2,944 GE`, `283–660 pJ` @ `1.8V`) + 16-ch 180nm 8-bit SAR ADC (`82–205 pJ`) = **`365–864 pJ`**:
-     - Back-end only (shared IMC bitlines): **`2.0×–7.3×`** (`3.1×–7.3×` at `60 µs`, `2.0×–4.7×` at `100 µs`).
-     - Counting external `2 pF` bitline charging (`+26–95 pJ`): **`1.3×–6.0×`** (and near `~1×` if digital skips the 322-DFF register bank or moves to an advanced node).
+### 2. Full 12-Point ROC Sweep (`tt 27°C, 3.3V`, `ptat_res`, `α = 1.268` fitted at `p0 = 0.31`)
+Metrics: **`Wake%`** = `max(v(wake_cpu)) > Vdd/2` anywhere in strobe; **`StrictWake%`** = `v(wake_cpu)` stayed continuously `> Vdd/2` (for `p0 ≥ 0.25`) or `< Vdd/2` (for `p0 < 0.25`) across the entire `[51.6, 57.6 µs]` strobe; **`Flags16%`** = exact 16-bit mask match at `56.4 µs` (tie rule for `TIE 0.28/0.28`: requires both `FLAG[0]=1` and `FLAG[1]=1` and `FLAG[2..15]=0`). Two-sided 95% Clopper–Pearson CIs shown in brackets (`SE ≈ 11` pct pts at `n = 20`):
 
-### Final Portfolio Verdict (Post-Audit)
-- **Hardware (`eml-chip`):** **Bet 1 FAILS the `≥ 5×` decisive-win hardware gate once all ideal cheats are removed.** It is a valid `~1.8 µW` GF180MCU analog research block (`~2×–5×` at `180nm` with `ss_-40C`/`fs` startup and `+0.03` threshold-shift issues remaining), **not** a decisive silicon moat. **All hardware chip bets in `eml-chip` are now archived as completed research.**
-- **Active Future Work — Strictly the 2 Verified `ExperimentEML` Software Survivors:**
-  1. **Fault-Tolerant Discrete Clifford+T Quantum Synthesis** (`3.56×` fewer T-gates on 2q unseen, `63×–85×` on black-box unitaries vs `Qiskit 2.6.3` Ross-Selinger) → scale `GateNet` to 3-qubit Clifford+T vs PyZX / T-par.
-  2. **Lean-4 Single-Lemma Monotone `eml` Interval Certification** (`EML.MonotoneIntervals`, zero `sorry`, `33-line` TCB, `10/10` exact `1.000×` native width on strictly-positive FPBench/ML/Physics + 635 Lean-4 rewrite laws) → build computable `eml_bound` tactic.
+| Target Case | Att / Comp / Abrt | `Wake%` [95% CI] | `StrictWake%` [95% CI] | `Flags16%` [95% CI] | `Top-1%` | `Imarg0` mean / min (nA) | `RMS` | ENOB (`0.25`/`1.0` FS) | `E` mean / med (pJ) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `p0 = 0.11` (noise) | `20 / 20 / 0` | `0.0%` `[0.0, 16.8]` | `100.0%` `[83.2, 100]` | `100.0%` `[83.2, 100]` | `100.0%` | `-8.85 / -11.41` | `0.0067` | `4.93 / 6.93 b` | `44.4 / 44.2` |
+| `p0 = 0.15` (noise) | `20 / 20 / 0` | `0.0%` `[0.0, 16.8]` | `100.0%` `[83.2, 100]` | `100.0%` `[83.2, 100]` | `90.0%` | `-6.81 / -7.78` | `0.0077` | `4.74 / 6.74 b` | `44.6 / 45.0` |
+| `p0 = 0.20` (near-) | `20 / 20 / 0` | `0.0%` `[0.0, 16.8]` | `100.0%` `[83.2, 100]` | `100.0%` `[83.2, 100]` | `75.0%` | `-4.40 / -5.78` | `0.0098` | `4.37 / 6.37 b` | `43.8 / 44.3` |
+| `p0 = 0.22` (near-) | `20 / 20 / 0` | `0.0%` `[0.0, 16.8]` | `100.0%` `[83.2, 100]` | `100.0%` `[83.2, 100]` | `100.0%` | `-2.82 / -4.00` | `0.0082` | `4.63 / 6.63 b` | `44.4 / 44.7` |
+| `p0 = 0.24` (edge-) | `20 / 19 / 1` | `5.3%` `[0.1, 26.0]` | `94.7%` `[74.0, 99.9]` | `94.7%` `[74.0, 99.9]` | `100.0%` | `-2.16 / -3.32` | `0.0099` | `4.37 / 6.37 b` | `52.0 / 43.8` |
+| `p0 = 0.25` (thresh) | `20 / 20 / 0` | `0.0%` `[0.0, 16.8]` | `0.0%` `[0.0, 16.8]` | `100.0%` `[83.2, 100]` | `100.0%` | `-1.90 / -3.56` | `0.0106` | `4.27 / 6.27 b` | `46.3 / 45.3` |
+| `p0 = 0.26` (edge+) | `20 / 20 / 0` | `15.0%` `[3.2, 37.9]` | `10.0%` `[1.2, 31.7]` | `15.0%` `[3.2, 37.9]` | `100.0%` | `-1.17 / -2.59` | `0.0106` | `4.26 / 6.26 b` | `59.9 / 44.4` |
+| `p0 = 0.28` (near+) | `20 / 20 / 0` | `50.0%` `[27.2, 72.8]` | `30.0%` `[11.9, 54.3]` | `50.0%` `[27.2, 72.8]` | `100.0%` | `-0.04 / -2.30` | `0.0110` | `4.21 / 6.21 b` | `88.9 / 52.4` |
+| `p0 = 0.30` (near+) | `20 / 20 / 0` | `55.0%` `[31.5, 76.9]` | `35.0%` `[15.4, 59.2]` | `55.0%` `[31.5, 76.9]` | `100.0%` | `+0.62 / -2.16` | `0.0134` | `3.93 / 5.93 b` | `118.4 / 115.7` |
+| `p0 = 0.35` (wake) | `20 / 20 / 0` | `95.0%` `[75.1, 99.9]` | `95.0%` `[75.1, 99.9]` | `95.0%` `[75.1, 99.9]` | `100.0%` | `+3.59 / -0.07` | `0.0145` | `3.82 / 5.82 b` | `99.6 / 90.6` |
+| `p0 = 0.45` (strong) | `20 / 19 / 1` | `100.0%` `[82.4, 100]` | `100.0%` `[82.4, 100]` | `100.0%` `[82.4, 100]` | `100.0%` | `+8.36 / +4.08` | `0.0217` | `3.23 / 5.23 b` | `68.2 / 55.3` |
+| `TIE 0.28/0.28` | `20 / 20 / 0` | `75.0%` `[50.9, 91.3]` | `70.0%` `[45.7, 88.1]` | **`15.0%`** `[3.2, 37.9]` | `45.0%` | `+0.24 / -2.36` | `0.0140` | `3.87 / 5.87 b` | `158.5 / 158.3` |
+
+- **Threshold offset & softness:** Measured 50% wake crossing sits around `p0 ≈ 0.28–0.30` (`+0.03..+0.05` above `0.25`; channel-0 delivers `~0.217 · I_tail` at nominal `p0 = 0.25` — separating incomplete RC settling, static mirror transfer error, and output resistance was not isolated with a DC `.op` control), with `σ_p ≈ 0.035–0.045` (**`~2.5 bits` of threshold resolution**).
+- **No latch / mid-rail shoot-through:** Energy rises from `43.8 pJ` (`p0 = 0.20`) to `118.4–158.5 pJ` (`p0 = 0.30` / `TIE`) because there is no clocked regenerative latch or Schmitt trigger, leaving near-threshold CMOS stages partially conducting mid-rail.
+
+### 3. 7-Corner PVT Breakdown (Separating Dead Corners & Reporting Aborts Explicitly)
+
+| Corner | `ptat_res` `wake_p035` (`Att/Comp/Abrt`) | `StrictWake` / `Flags16` | `I_tail` / `I_th` (nA) | `E` mean / med (pJ) | `ptat_res` `noise_p015` (`Att/Comp/Abrt`) | `StrictReject` / `Top-1` | `E` mean / med (pJ) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `tt_27C_3v3` | `43 / 42 / 1` | **`85.7%`** / `88.1%` | `62.9 / 15.6` | `101.3 / 94.6` | `43 / 43 / 0` | `100.0%` / `83.7%` | `44.9 / 44.4` |
+| **`ss_-40C_3v0` (DEAD)** | `43 / 42 / 1` | **`0.0%`** / `0.0%` | **`3.7 / 0.9`** | **`2132.5 / 2120.4`** | `43 / 43 / 0` | *(dead: 0% wake)* / `23.3%` | `2118.6 / 2114.2` |
+| `ss_125C_3v0` | `43 / 43 / 0` | `97.7%` / `97.7%` | `76.5 / 18.8` | `67.2 / 60.7` | `43 / 43 / 0` | `100.0%` / `95.3%` | `53.0 / 53.2` |
+| `ff_-40C_3v6` | `43 / 41 / 2` | `92.7%` / `97.6%` | `59.5 / 14.9` | `229.8 / 209.1` | `43 / 40 / 3` | `100.0%` / `82.5%` | `44.0 / 43.7` |
+| `ff_125C_3v6` | `43 / 43 / 0` | `100.0%` / `100.0%` | `106.8 / 26.4` | `211.0 / 194.2` | `43 / 43 / 0` | `100.0%` / `86.0%` | `108.0 / 108.2` |
+| **`fs_27C_3v3` (DEAD)** | `43 / 43 / 0` | **`0.0%`** / `0.0%` | **`13.2 / 3.3`** | `14.3 / 14.3` | `43 / 43 / 0` | *(dead: 0% wake)* / `79.1%` | `14.3 / 14.3` |
+| `sf_27C_3v3` | `43 / 43 / 0` | `100.0%` / `100.0%` | `69.6 / 17.3` | `101.4 / 89.5` | `43 / 43 / 0` | `100.0%` / `83.7%` | `61.5 / 61.5` |
+
+- **Start-up failure at 2 of 7 corners (`ss_-40C`, `fs_27C`):** `fixed_v` starts on all 7 corners (`I_tail = 46.8–108.0 nA`, `0` aborts, failing accuracy only via uncompensated temperature drift: `60.0%` wake at `ss_125C`, `20.0%` false wake at `ff_-40C`), implicating the `16× Mp_in` gate load (`~2.5 pF` vs `200 fF` one-shot `C_su`) on slow-PMOS corners (`C_su` and mirror loading were not swept independently).
+- **Honest False-Wake Upper Bound (Live Corners Only):** Excluding the 2 dead corners, `noise_p015` completed **`0 / 212` false wakes (`3` aborted on `ff_-40C`)**, giving a 1-sided 95% Clopper–Pearson false-wake upper bound of **`1.40%`** (**`3.57%`** if the `3` aborts are counted as failures) — **not** `≤ 1.00%`. On `wake_p035`, the 5 live corners scored `202 / 212` (`95.3%`, 1-sided 95% error UB `7.87%`, or `9.44%` with `3` aborts=failures), and `tt_27C` alone scored `85.7%`.
+- **Repeated Operation (`n = 1` trace at `tt_27C` with `±50 mV` 100 kHz ripple):** Frame 0 (Wake) **FAILED** (`0.000 V`); only 1 of the 3 passing frames was a wake (Frame 2).
+
+### 4. Equal-Footing VCD + OpenSTA Digital Comparison & Duty-Cycling Penalty (`analog/measure_gf180_digital_baseline.py`)
+Synthesized two resolution-matched 6-bit (`LSB = 0.125` logit units) designs onto **Foundry GF180MCU (`gf180mcu_fd_sc_mcu7t5v0`)**, simulated gate-level `.vcd` over the **exact 12 ROC vectors** (`12/12` exact threshold & tie decisions), and measured power in **OpenSTA 2.7.0** at both `3.30 V` and `1.80 V`:
+- **`lean_wake_6b` (`WAKE_CPU` + `best_class[3:0]`, bufferless 2-pass MUX, `247` cells, `7,162.9 µm²` = `0.0072 mm²`, `34` cyc = `3.4 µs` @ 10 MHz):**
+  - `1.80 V` Foundry lib: **`146.5 pJ`** @ `60 µs` frame (`leakage = 6.45 nW`) + 16-ch 5–6b SAR ADC (`10.2–51.2 pJ`) = **`157–198 pJ`** (`221–262 pJ` at a **`10 ms` duty-cycled KWS frame**!).
+  - `3.30 V` Foundry lib: **`537.5 pJ`** @ `60 µs` (`leakage = 21.3 nW`) + 5–6b SAR = **`548–589 pJ`** (`760–800 pJ` at `10 ms`).
+- **`full_flags16_6b` (Full `FLAG[15:0]` + `WAKE_CPU`, `418` cells, `19,647.0 µm²` = `0.0196 mm²`, `50` cyc = `5.0 µs`):**
+  - `1.80 V` Foundry lib + 5–6b SAR: **`583–624 pJ`** @ `60 µs` (`760–801 pJ` at `10 ms`); `3.30 V` + SAR: **`2,081–2,122 pJ`** @ `60 µs`.
+- **Analog Back-End Energy Range:** `43.8–158.5 pJ` across `tt_27C` ROC; `118.6 pJ` (`10` `tt_27C` trials at `60 µs`, `90%` strict acc, not fully settled); `67.2–229.8 pJ` (`142.2 pJ` mean) across the 5 live corners at `60 µs` (`408.2 pJ` 7-corner sensitivity mean); `182.8 pJ+` at settled `100 µs`; plus `+26–95 pJ` if external `2 pF` bitlines are charged = **`~90–390 pJ` across working continuous operating points**.
+- **True Equal-Footing Energy Ratio:**
+  1. **Continuous (`60–100 µs` frame):** **`~0.4×–1.4×`** vs `1.8V` `lean_wake_6b` + SAR (`~0.9×–2.1×` on corner average; `~1.5×–3.9×` vs `1.8V` `full_flags16_6b` or `3.3V` `lean_wake_6b`) — **roughly a tie or loss, well below `5×`**.
+  2. **Duty-Cycled Always-On Operation (`10–20 ms` / decision, e.g. 50–100 Hz KWS):** Because start-up takes `>20–60 µs` and fails at `2/7` corners, the `~1.9 µW` analog block cannot be power-gated and burns **`19,000–38,000 pJ` (`19–38 nJ`) per decision**, losing to clock-gated `1.8V` `lean_wake_6b` + SAR (`221–262 pJ`) by **`70×–150×`** while requiring `20×–50×` more silicon area.
+
+### 5. Final Archival Status & Cross-Repo Audit Requirement
+- **`eml-chip` Status:** **ARCHIVED (Clean Negative Result Across Both Digital and Analog Tracks).**
+- **Note on External `ExperimentEML` Software Candidates (`[UNAUDITED — PENDING RED-TEAM AUDIT]`):** Earlier sections of this report referenced two software candidates in the separate `ExperimentEML` repository (discrete Clifford+T synthesis and Lean-4 `EML.MonotoneIntervals`). **Neither has undergone external dual-partner red-team audit yet** — in particular, the `3.56×` / `63×–85×` T-count ratios against Qiskit Ross–Selinger must be audited for exact Clifford+T target construction, `ε` matching, and Qiskit KAK/QSD decomposition overhead, and `1.000×` interval width represents accuracy parity (TCB compression on strictly-positive intervals), not tighter bounds. Do not treat them as verified headline winners prior to independent red-team audit.
