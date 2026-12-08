@@ -119,3 +119,35 @@ Reproducible script: `analog/killtest_bet1_analog_softmax.py` | Archived JSON: `
 1. **`eml-chip` (Analog Silicon):** Add 16-ch comparator / IMC bitline interface to `analog/killtest_bet1_analog_softmax.py` and lay out a compact GF180MCU / Tiny Tapeout analog macro for `N=16` Vittoz-PTAT + Parallel-AZ Softmax.
 2. **`ExperimentEML` (FT Quantum):** Scale `GateNet` to 3-qubit Clifford+T (`8×8` unitaries) and benchmark vs PyZX / T-par / Qiskit Ross-Selinger.
 3. **`ExperimentEML` (Formal Verification):** Add computable `Float`/rational interval reflection (`eml_bound` tactic) on top of `EML.MonotoneIntervals`.
+
+---
+
+## Part IV — Dual-Partner Analog Audit & Final Hardware Closure (2026-12-08)
+
+An external dual-partner audit (Claude + GPT) identified critical methodological flaws in both `analog/killtest_bet1_analog_softmax.py` (cited in `v0.5.0`) and the initial `analog/imc_softmax16_macro.py` prototype:
+- Ideal behavioral `B_imc` input multiplication cancelling temperature by construction; ideal DC `Ibias`/`Ical` sources and ideal `I_pt_kick` startup pulse; 5T (not 6T) PTAT; partial mismatch coverage (omitting PTAT/tail/sense-diode devices); in-sample `α` calibration; wide-margin (`p0 = 0.473`) test vector that could not fail; omitted `2 pF` bitline charging energy (`26–95 pJ`); full-softmax digital baseline instead of threshold-only; and `phi_ev`/`phi_cmp` extending past the `60 µs` energy window.
+
+### Re-Built & Re-Run Without Cheats (`analog/audit_softmax16_backend.py`, `1,052` GF180MCU BSIM4 Runs)
+We renamed the block accurately to **16-Channel Auto-Zeroed Subthreshold Softmax-Threshold Back-End** (`analog/softmax16_threshold_backend.spice`), eliminated **all** ideal bias sources, startup pulses, and `B`-sources (using a real self-biased **6T+1C Vittoz PTAT** = 4T loop + 2T+1C zero-static-power POR start-up from cold `0 → Vdd` ramp mirroring `I_tail`/`I_cal`/`I_th`), injected **100% Pelgrom mismatch on every analog FET + resistors**, calibrated `α` out-of-sample on `p0 = 0.31`, enforced strict back-to-back `60 µs` windows with full-window glitch detection, and synthesized a minimal **threshold-only digital baseline** (`digital_softmax_thresh16_8b.v`, `2,944 GE`, no multiplier/reciprocal LUT) in Yosys. Full archived JSON: `results/audited_softmax16_backend_summary.json`.
+
+#### Honest Audited Findings (Reporting Every Failure Loudly)
+1. **Decision-Boundary ROC Sweep (`tt 27°C`, `240` runs, 100% FET+R mismatch, real PTAT-resistor input stage):**
+   - Clean `0.0%` wake for `p0 ≤ 0.22` (`Imarg0 = -8.85` to `-2.82 nA`, `~44 pJ`), `5.3%` at `0.24`, **`50.0%` at `0.28`** (`+0.03` threshold shift from input-stage Early effect / RC settling), `95.0%` at `0.35` (`Imarg0 = +3.59 / -0.07 nA`, `99.6 pJ`), `100.0%` at `0.45` (`Imarg0 = +8.36 / +4.08 nA`, `68.2 pJ`); adversarial 2-way tie `0.28/0.28`: `75.0%` wake, `15.0%` exact both-flags, `45.0%` Top-1.
+   - Honest ENOB vs `0.25` threshold full-scale: **`3.23–4.93 bits`** (`5.23–6.93 bits` vs `1.0` FS).
+2. **7-Corner Industrial/Automotive PVT (`tt`, `ss -40/+125°C`, `ff -40/+125°C`, `fs`, `sf`, `812` runs):**
+   - **`ptat_res` (`301` trials/scenario):** `noise_p015` = **`298/298` (`100.0%`, 95% err UB `≤ 1.00%`, Top-1 `76.2%`)**, **BUT `wake_p035` = `202/297` (`68.0%`) — FAILS on `ss -40°C` (`0.0%`, `I_tail = 3.7 nA`, `2,132 pJ`) and `fs 27°C` (`0.0%`, `I_tail = 13.2 nA`)** because hanging `16× Mp_in` directly on `pt_g2` starved the `200 fF` POR start-up!
+   - **Uncompensated `fixed_v` control (`105` trials/scenario):** Starts cleanly on all 7 corners (`I_tail = 47–108 nA`), **BUT** suffers real temperature drift: `wake_p035` drops to **`60.0%` at `ss +125°C`** (`Imarg0 = -0.31 nA`) and `noise_p015` suffers **`20.0%` false wakes at `ff -40°C`**, proving PTAT compensation is genuinely required over `-40°C..+125°C`.
+3. **4-Frame Back-to-Back Alternating (`60 µs`) + `±50 mV` 100 kHz PSRR Ripple:**
+   - Frame 0 (Wake): **FAIL** (`0.000 V`, still settling from `pt_g2` startup load); Frames 1 (Noise), 2 (Wake, `3.251–3.350 V`), 3 (Noise, `0.000 V`): **PASS** (zero glitches once settled).
+4. **Equal-Footing Energy & Frame-Time Dependence:**
+   - `T_frame = 30 µs`: **FAIL (`0.0%` wake — too fast to settle)**.
+   - `T_frame = 60 µs`: `90.0%` wake, **`118.6 pJ`** (`1.98 µW`); `T_frame = 100 µs`: `100.0%` wake, **`182.8 pJ`** (`1.83 µW`).
+   - vs. Equal-Task Yosys Threshold-Only Digital (`2,944 GE`, `283–660 pJ` @ `1.8V`) + 16-ch 180nm 8-bit SAR ADC (`82–205 pJ`) = **`365–864 pJ`**:
+     - Back-end only (shared IMC bitlines): **`2.0×–7.3×`** (`3.1×–7.3×` at `60 µs`, `2.0×–4.7×` at `100 µs`).
+     - Counting external `2 pF` bitline charging (`+26–95 pJ`): **`1.3×–6.0×`** (and near `~1×` if digital skips the 322-DFF register bank or moves to an advanced node).
+
+### Final Portfolio Verdict (Post-Audit)
+- **Hardware (`eml-chip`):** **Bet 1 FAILS the `≥ 5×` decisive-win hardware gate once all ideal cheats are removed.** It is a valid `~1.8 µW` GF180MCU analog research block (`~2×–5×` at `180nm` with `ss_-40C`/`fs` startup and `+0.03` threshold-shift issues remaining), **not** a decisive silicon moat. **All hardware chip bets in `eml-chip` are now archived as completed research.**
+- **Active Future Work — Strictly the 2 Verified `ExperimentEML` Software Survivors:**
+  1. **Fault-Tolerant Discrete Clifford+T Quantum Synthesis** (`3.56×` fewer T-gates on 2q unseen, `63×–85×` on black-box unitaries vs `Qiskit 2.6.3` Ross-Selinger) → scale `GateNet` to 3-qubit Clifford+T vs PyZX / T-par.
+  2. **Lean-4 Single-Lemma Monotone `eml` Interval Certification** (`EML.MonotoneIntervals`, zero `sorry`, `33-line` TCB, `10/10` exact `1.000×` native width on strictly-positive FPBench/ML/Physics + 635 Lean-4 rewrite laws) → build computable `eml_bound` tactic.

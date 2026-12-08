@@ -1,4 +1,16 @@
-"""Ruthless Bet-1 Hardware Killswitch: GF180MCU BSIM4 ngspice-45 PVT + PTAT + N=16 + Digital Comparison.
+"""[AUDIT ERRATA — SUPERSEDED BY `analog/audit_softmax16_backend.py`]
+
+Audit Caveats (2026-12-08):
+  - PTAT subcircuit used 5 MOSFETs (not 6T) with an ideal startup pulse (`Istart`) and ideal
+    core bias sources (`Ibias`, `Ical_ref`); mismatch was not injected on PTAT or tail devices.
+  - Energy comparison omitted external bitline charging and compared against a full 8-bit
+    digital softmax (`3,481 GE`) + hard-coded SAR ADC constants rather than a minimal
+    threshold-only digital baseline (`2,944 GE`).
+  - See `analog/audit_softmax16_backend.py` and `results/audited_softmax16_backend_summary.json`
+    for the zero-ideal-bias, 100%-mismatch, 7-corner PVT + ROC + equal-footing audit.
+
+Original docstring:
+Ruthless Bet-1 Hardware Killswitch: GF180MCU BSIM4 ngspice-45 PVT + PTAT + N=16 + Digital Comparison.
 
 Tests the ONLY surviving hardware bet from the eml-chip audit:
   ADC-free Analog IMC / Always-On Sensor Subthreshold Translinear Softmax (N = 4 and N = 16).

@@ -1,0 +1,3399 @@
+* GF180MCU Full ADC-Free IMC-Bitline + PTAT + Parallel-AZ Softmax(16) + 16-ch Comparator Macro
+* Scenario=wake | Corner=tt_27C_3v3 | Temp=27.0C | Vdd=3.3V | p_th=0.25
+.include "/home/sachmeet/Documents/Kartar/Opportunities/hardwired-classifier/chip/gf180mcu/gf180mcuD/libs.tech/ngspice/design.ngspice"
+.lib "/home/sachmeet/Documents/Kartar/Opportunities/hardwired-classifier/chip/gf180mcu/gf180mcuD/libs.tech/ngspice/sm141064.ngspice" typical
+.temp 27.0
+.param Vdd=3.3
+.param Vcm=0.65
+.param Caz=5.000000e-13
+.param Cbl=2.000000e-12
+.param Rbl=1.000000e+04
+
+* ======================================================================
+* 1. Global Supplies & Non-Overlapping 3-Phase Clocks (AZ -> EVAL -> CMP)
+*    phi_az  : 0..24us  (auto-zero core NMOS Vth onto C_az; bitline precharges)
+*    phi_ev  : 25..65us (connect IMC bitlines to C_az & softmax drains to sense mirrors)
+*    phi_cmp : 42..65us (enable digital comparator strobe after analog currents settle)
+* ======================================================================
+Vsup    vdd    0 DC {Vdd}
+Vcm_src vcm_n  0 DC {Vcm}
+Vphi_az  phi_az  0 PULSE(3.3 0 24u 20n 20n 50u 120u)
+Vphi_ev  phi_ev  0 PULSE(0 3.3 25u 20n 20n 50u 120u)
+Vphi_cmp phi_cmp 0 PULSE(0 3.3 42u 20n 20n 30u 120u)
+
+* ======================================================================
+* 2. Real On-Chip 6T Vittoz Weak-Inversion CMOS PTAT Generator
+*    Generates V(vptat) = n * Vt(T) * ln(8) directly on silicon!
+* ======================================================================
+Mp_pt1 pt_g1 pt_g2 vdd vdd pfet_03v3 W=4u L=4u
+Mp_pt2 pt_g2 pt_g2 vdd vdd pfet_03v3 W=4u L=4u
+Mn_pt1 pt_g1 pt_g1 0   0   nfet_03v3 W=2u  L=4u
+Mn_pt2 pt_g2 pt_g1 pt_s2 0 nfet_03v3 W=16u L=4u
+R_ptat pt_s2 0 2.0Meg
+Mp_pt3 vptat pt_g2 vdd vdd pfet_03v3 W=4u L=4u
+R_pref vptat 0 2.0Meg
+I_pt_kick 0 pt_g1 PULSE(0 50n 0 100n 100n 1u 1m)
+
+* ======================================================================
+* 3. Shared Ratiometric Bias Mirrors (I_tail = 80 nA, I_cal = 5 nA, I_th = 20 nA)
+*    I_th / I_tail = W(Mn_th)/W(Mtail) = 10u / 40u = 0.25 (PVT-invariant!)
+* ======================================================================
+Ibias_tail vdd nbias DC 8.000000e-08
+Mref_tail  nbias nbias 0 0 nfet_03v3 W=40u L=4u
+Mtail      tail  nbias 0 0 nfet_03v3 W=40u L=4u
+Ical_ref   pbias 0 DC 5.000000e-09
+Mp_calref  pbias pbias vdd vdd pfet_03v3 W=4u L=4u
+
+* ======================================================================
+* 4. 16-Channel IMC Bitline -> AZ Softmax -> Current Mirror -> Comparator -> Digital Flag
+* ======================================================================
+* --- Channel 0 (x=+1.85) ---
+B_imc0  bl_drv0 0 V = 0.65 + (1.08360825) * v(vptat)
+R_bl0   bl_drv0 bl0 {Rbl}
+C_bl0   bl0     0     {Cbl}
+Mcm0    vcm_n  phi_az in0 0 nfet_03v3 W=1.0u L=0.28u
+Mbl0    bl0  phi_ev in0 0 nfet_03v3 W=1.0u L=0.28u
+C_az0   in0  g0_raw {Caz}
+Vpmis0  pbias pb0 DC 0
+Mp_c0   c0_src pb0 vdd vdd pfet_03v3 W=4u L=4u
+Msc0    c0_src phi_az d0     0 nfet_03v3 W=0.5u L=0.28u
+Maz0    d0     phi_az g0_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev0    d0_ev  phi_ev d0     0 nfet_03v3 W=1.0u L=0.28u
+Vmis0   g0_raw g0 DC 0
+M0      d0 g0 tail tail nfet_03v3 W=5u L=2u
+Vam0    d0_sense d0_ev DC 0
+Mp_s0   d0_sense d0_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis0  d0_sense pm0_g DC 0
+Mp_m0   cmp0 pm0_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis0  nbias nth0_g DC 0
+Mn_th0  cmp0 nth0_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a0 inv1_b0 cmp0   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b0 inv1_b0 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a0 inv1_b0 cmp0   g1m0 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b0 g1m0    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g20  flag0   inv1_b0 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g20  flag0   inv1_b0 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load0 flag0   0 10f
+* --- Channel 1 (x=+0.85) ---
+B_imc1  bl_drv1 0 V = 0.65 + (0.49787406) * v(vptat)
+R_bl1   bl_drv1 bl1 {Rbl}
+C_bl1   bl1     0     {Cbl}
+Mcm1    vcm_n  phi_az in1 0 nfet_03v3 W=1.0u L=0.28u
+Mbl1    bl1  phi_ev in1 0 nfet_03v3 W=1.0u L=0.28u
+C_az1   in1  g1_raw {Caz}
+Vpmis1  pbias pb1 DC 0
+Mp_c1   c1_src pb1 vdd vdd pfet_03v3 W=4u L=4u
+Msc1    c1_src phi_az d1     0 nfet_03v3 W=0.5u L=0.28u
+Maz1    d1     phi_az g1_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev1    d1_ev  phi_ev d1     0 nfet_03v3 W=1.0u L=0.28u
+Vmis1   g1_raw g1 DC 0
+M1      d1 g1 tail tail nfet_03v3 W=5u L=2u
+Vam1    d1_sense d1_ev DC 0
+Mp_s1   d1_sense d1_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis1  d1_sense pm1_g DC 0
+Mp_m1   cmp1 pm1_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis1  nbias nth1_g DC 0
+Mn_th1  cmp1 nth1_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a1 inv1_b1 cmp1   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b1 inv1_b1 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a1 inv1_b1 cmp1   g1m1 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b1 g1m1    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g21  flag1   inv1_b1 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g21  flag1   inv1_b1 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load1 flag1   0 10f
+* --- Channel 2 (x=+0.25) ---
+B_imc2  bl_drv2 0 V = 0.65 + (0.14643355) * v(vptat)
+R_bl2   bl_drv2 bl2 {Rbl}
+C_bl2   bl2     0     {Cbl}
+Mcm2    vcm_n  phi_az in2 0 nfet_03v3 W=1.0u L=0.28u
+Mbl2    bl2  phi_ev in2 0 nfet_03v3 W=1.0u L=0.28u
+C_az2   in2  g2_raw {Caz}
+Vpmis2  pbias pb2 DC 0
+Mp_c2   c2_src pb2 vdd vdd pfet_03v3 W=4u L=4u
+Msc2    c2_src phi_az d2     0 nfet_03v3 W=0.5u L=0.28u
+Maz2    d2     phi_az g2_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev2    d2_ev  phi_ev d2     0 nfet_03v3 W=1.0u L=0.28u
+Vmis2   g2_raw g2 DC 0
+M2      d2 g2 tail tail nfet_03v3 W=5u L=2u
+Vam2    d2_sense d2_ev DC 0
+Mp_s2   d2_sense d2_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis2  d2_sense pm2_g DC 0
+Mp_m2   cmp2 pm2_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis2  nbias nth2_g DC 0
+Mn_th2  cmp2 nth2_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a2 inv1_b2 cmp2   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b2 inv1_b2 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a2 inv1_b2 cmp2   g1m2 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b2 g1m2    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g22  flag2   inv1_b2 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g22  flag2   inv1_b2 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load2 flag2   0 10f
+* --- Channel 3 (x=-0.20) ---
+B_imc3  bl_drv3 0 V = 0.65 + (-0.11714684) * v(vptat)
+R_bl3   bl_drv3 bl3 {Rbl}
+C_bl3   bl3     0     {Cbl}
+Mcm3    vcm_n  phi_az in3 0 nfet_03v3 W=1.0u L=0.28u
+Mbl3    bl3  phi_ev in3 0 nfet_03v3 W=1.0u L=0.28u
+C_az3   in3  g3_raw {Caz}
+Vpmis3  pbias pb3 DC 0
+Mp_c3   c3_src pb3 vdd vdd pfet_03v3 W=4u L=4u
+Msc3    c3_src phi_az d3     0 nfet_03v3 W=0.5u L=0.28u
+Maz3    d3     phi_az g3_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev3    d3_ev  phi_ev d3     0 nfet_03v3 W=1.0u L=0.28u
+Vmis3   g3_raw g3 DC 0
+M3      d3 g3 tail tail nfet_03v3 W=5u L=2u
+Vam3    d3_sense d3_ev DC 0
+Mp_s3   d3_sense d3_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis3  d3_sense pm3_g DC 0
+Mp_m3   cmp3 pm3_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis3  nbias nth3_g DC 0
+Mn_th3  cmp3 nth3_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a3 inv1_b3 cmp3   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b3 inv1_b3 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a3 inv1_b3 cmp3   g1m3 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b3 g1m3    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g23  flag3   inv1_b3 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g23  flag3   inv1_b3 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load3 flag3   0 10f
+* --- Channel 4 (x=-0.55) ---
+B_imc4  bl_drv4 0 V = 0.65 + (-0.32215380) * v(vptat)
+R_bl4   bl_drv4 bl4 {Rbl}
+C_bl4   bl4     0     {Cbl}
+Mcm4    vcm_n  phi_az in4 0 nfet_03v3 W=1.0u L=0.28u
+Mbl4    bl4  phi_ev in4 0 nfet_03v3 W=1.0u L=0.28u
+C_az4   in4  g4_raw {Caz}
+Vpmis4  pbias pb4 DC 0
+Mp_c4   c4_src pb4 vdd vdd pfet_03v3 W=4u L=4u
+Msc4    c4_src phi_az d4     0 nfet_03v3 W=0.5u L=0.28u
+Maz4    d4     phi_az g4_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev4    d4_ev  phi_ev d4     0 nfet_03v3 W=1.0u L=0.28u
+Vmis4   g4_raw g4 DC 0
+M4      d4 g4 tail tail nfet_03v3 W=5u L=2u
+Vam4    d4_sense d4_ev DC 0
+Mp_s4   d4_sense d4_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis4  d4_sense pm4_g DC 0
+Mp_m4   cmp4 pm4_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis4  nbias nth4_g DC 0
+Mn_th4  cmp4 nth4_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a4 inv1_b4 cmp4   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b4 inv1_b4 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a4 inv1_b4 cmp4   g1m4 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b4 g1m4    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g24  flag4   inv1_b4 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g24  flag4   inv1_b4 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load4 flag4   0 10f
+* --- Channel 5 (x=-0.80) ---
+B_imc5  bl_drv5 0 V = 0.65 + (-0.46858735) * v(vptat)
+R_bl5   bl_drv5 bl5 {Rbl}
+C_bl5   bl5     0     {Cbl}
+Mcm5    vcm_n  phi_az in5 0 nfet_03v3 W=1.0u L=0.28u
+Mbl5    bl5  phi_ev in5 0 nfet_03v3 W=1.0u L=0.28u
+C_az5   in5  g5_raw {Caz}
+Vpmis5  pbias pb5 DC 0
+Mp_c5   c5_src pb5 vdd vdd pfet_03v3 W=4u L=4u
+Msc5    c5_src phi_az d5     0 nfet_03v3 W=0.5u L=0.28u
+Maz5    d5     phi_az g5_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev5    d5_ev  phi_ev d5     0 nfet_03v3 W=1.0u L=0.28u
+Vmis5   g5_raw g5 DC 0
+M5      d5 g5 tail tail nfet_03v3 W=5u L=2u
+Vam5    d5_sense d5_ev DC 0
+Mp_s5   d5_sense d5_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis5  d5_sense pm5_g DC 0
+Mp_m5   cmp5 pm5_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis5  nbias nth5_g DC 0
+Mn_th5  cmp5 nth5_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a5 inv1_b5 cmp5   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b5 inv1_b5 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a5 inv1_b5 cmp5   g1m5 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b5 g1m5    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g25  flag5   inv1_b5 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g25  flag5   inv1_b5 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load5 flag5   0 10f
+* --- Channel 6 (x=-1.05) ---
+B_imc6  bl_drv6 0 V = 0.65 + (-0.61502090) * v(vptat)
+R_bl6   bl_drv6 bl6 {Rbl}
+C_bl6   bl6     0     {Cbl}
+Mcm6    vcm_n  phi_az in6 0 nfet_03v3 W=1.0u L=0.28u
+Mbl6    bl6  phi_ev in6 0 nfet_03v3 W=1.0u L=0.28u
+C_az6   in6  g6_raw {Caz}
+Vpmis6  pbias pb6 DC 0
+Mp_c6   c6_src pb6 vdd vdd pfet_03v3 W=4u L=4u
+Msc6    c6_src phi_az d6     0 nfet_03v3 W=0.5u L=0.28u
+Maz6    d6     phi_az g6_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev6    d6_ev  phi_ev d6     0 nfet_03v3 W=1.0u L=0.28u
+Vmis6   g6_raw g6 DC 0
+M6      d6 g6 tail tail nfet_03v3 W=5u L=2u
+Vam6    d6_sense d6_ev DC 0
+Mp_s6   d6_sense d6_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis6  d6_sense pm6_g DC 0
+Mp_m6   cmp6 pm6_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis6  nbias nth6_g DC 0
+Mn_th6  cmp6 nth6_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a6 inv1_b6 cmp6   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b6 inv1_b6 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a6 inv1_b6 cmp6   g1m6 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b6 g1m6    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g26  flag6   inv1_b6 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g26  flag6   inv1_b6 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load6 flag6   0 10f
+* --- Channel 7 (x=-1.30) ---
+B_imc7  bl_drv7 0 V = 0.65 + (-0.76145444) * v(vptat)
+R_bl7   bl_drv7 bl7 {Rbl}
+C_bl7   bl7     0     {Cbl}
+Mcm7    vcm_n  phi_az in7 0 nfet_03v3 W=1.0u L=0.28u
+Mbl7    bl7  phi_ev in7 0 nfet_03v3 W=1.0u L=0.28u
+C_az7   in7  g7_raw {Caz}
+Vpmis7  pbias pb7 DC 0
+Mp_c7   c7_src pb7 vdd vdd pfet_03v3 W=4u L=4u
+Msc7    c7_src phi_az d7     0 nfet_03v3 W=0.5u L=0.28u
+Maz7    d7     phi_az g7_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev7    d7_ev  phi_ev d7     0 nfet_03v3 W=1.0u L=0.28u
+Vmis7   g7_raw g7 DC 0
+M7      d7 g7 tail tail nfet_03v3 W=5u L=2u
+Vam7    d7_sense d7_ev DC 0
+Mp_s7   d7_sense d7_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis7  d7_sense pm7_g DC 0
+Mp_m7   cmp7 pm7_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis7  nbias nth7_g DC 0
+Mn_th7  cmp7 nth7_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a7 inv1_b7 cmp7   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b7 inv1_b7 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a7 inv1_b7 cmp7   g1m7 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b7 g1m7    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g27  flag7   inv1_b7 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g27  flag7   inv1_b7 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load7 flag7   0 10f
+* --- Channel 8 (x=-1.50) ---
+B_imc8  bl_drv8 0 V = 0.65 + (-0.87860128) * v(vptat)
+R_bl8   bl_drv8 bl8 {Rbl}
+C_bl8   bl8     0     {Cbl}
+Mcm8    vcm_n  phi_az in8 0 nfet_03v3 W=1.0u L=0.28u
+Mbl8    bl8  phi_ev in8 0 nfet_03v3 W=1.0u L=0.28u
+C_az8   in8  g8_raw {Caz}
+Vpmis8  pbias pb8 DC 0
+Mp_c8   c8_src pb8 vdd vdd pfet_03v3 W=4u L=4u
+Msc8    c8_src phi_az d8     0 nfet_03v3 W=0.5u L=0.28u
+Maz8    d8     phi_az g8_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev8    d8_ev  phi_ev d8     0 nfet_03v3 W=1.0u L=0.28u
+Vmis8   g8_raw g8 DC 0
+M8      d8 g8 tail tail nfet_03v3 W=5u L=2u
+Vam8    d8_sense d8_ev DC 0
+Mp_s8   d8_sense d8_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis8  d8_sense pm8_g DC 0
+Mp_m8   cmp8 pm8_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis8  nbias nth8_g DC 0
+Mn_th8  cmp8 nth8_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a8 inv1_b8 cmp8   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b8 inv1_b8 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a8 inv1_b8 cmp8   g1m8 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b8 g1m8    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g28  flag8   inv1_b8 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g28  flag8   inv1_b8 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load8 flag8   0 10f
+* --- Channel 9 (x=-1.70) ---
+B_imc9  bl_drv9 0 V = 0.65 + (-0.99574812) * v(vptat)
+R_bl9   bl_drv9 bl9 {Rbl}
+C_bl9   bl9     0     {Cbl}
+Mcm9    vcm_n  phi_az in9 0 nfet_03v3 W=1.0u L=0.28u
+Mbl9    bl9  phi_ev in9 0 nfet_03v3 W=1.0u L=0.28u
+C_az9   in9  g9_raw {Caz}
+Vpmis9  pbias pb9 DC 0
+Mp_c9   c9_src pb9 vdd vdd pfet_03v3 W=4u L=4u
+Msc9    c9_src phi_az d9     0 nfet_03v3 W=0.5u L=0.28u
+Maz9    d9     phi_az g9_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev9    d9_ev  phi_ev d9     0 nfet_03v3 W=1.0u L=0.28u
+Vmis9   g9_raw g9 DC 0
+M9      d9 g9 tail tail nfet_03v3 W=5u L=2u
+Vam9    d9_sense d9_ev DC 0
+Mp_s9   d9_sense d9_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis9  d9_sense pm9_g DC 0
+Mp_m9   cmp9 pm9_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis9  nbias nth9_g DC 0
+Mn_th9  cmp9 nth9_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a9 inv1_b9 cmp9   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b9 inv1_b9 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a9 inv1_b9 cmp9   g1m9 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b9 g1m9    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g29  flag9   inv1_b9 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g29  flag9   inv1_b9 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load9 flag9   0 10f
+* --- Channel 10 (x=-1.90) ---
+B_imc10  bl_drv10 0 V = 0.65 + (-1.11289495) * v(vptat)
+R_bl10   bl_drv10 bl10 {Rbl}
+C_bl10   bl10     0     {Cbl}
+Mcm10    vcm_n  phi_az in10 0 nfet_03v3 W=1.0u L=0.28u
+Mbl10    bl10  phi_ev in10 0 nfet_03v3 W=1.0u L=0.28u
+C_az10   in10  g10_raw {Caz}
+Vpmis10  pbias pb10 DC 0
+Mp_c10   c10_src pb10 vdd vdd pfet_03v3 W=4u L=4u
+Msc10    c10_src phi_az d10     0 nfet_03v3 W=0.5u L=0.28u
+Maz10    d10     phi_az g10_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev10    d10_ev  phi_ev d10     0 nfet_03v3 W=1.0u L=0.28u
+Vmis10   g10_raw g10 DC 0
+M10      d10 g10 tail tail nfet_03v3 W=5u L=2u
+Vam10    d10_sense d10_ev DC 0
+Mp_s10   d10_sense d10_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis10  d10_sense pm10_g DC 0
+Mp_m10   cmp10 pm10_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis10  nbias nth10_g DC 0
+Mn_th10  cmp10 nth10_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a10 inv1_b10 cmp10   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b10 inv1_b10 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a10 inv1_b10 cmp10   g1m10 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b10 g1m10    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g210  flag10   inv1_b10 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g210  flag10   inv1_b10 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load10 flag10   0 10f
+* --- Channel 11 (x=-2.10) ---
+B_imc11  bl_drv11 0 V = 0.65 + (-1.23004179) * v(vptat)
+R_bl11   bl_drv11 bl11 {Rbl}
+C_bl11   bl11     0     {Cbl}
+Mcm11    vcm_n  phi_az in11 0 nfet_03v3 W=1.0u L=0.28u
+Mbl11    bl11  phi_ev in11 0 nfet_03v3 W=1.0u L=0.28u
+C_az11   in11  g11_raw {Caz}
+Vpmis11  pbias pb11 DC 0
+Mp_c11   c11_src pb11 vdd vdd pfet_03v3 W=4u L=4u
+Msc11    c11_src phi_az d11     0 nfet_03v3 W=0.5u L=0.28u
+Maz11    d11     phi_az g11_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev11    d11_ev  phi_ev d11     0 nfet_03v3 W=1.0u L=0.28u
+Vmis11   g11_raw g11 DC 0
+M11      d11 g11 tail tail nfet_03v3 W=5u L=2u
+Vam11    d11_sense d11_ev DC 0
+Mp_s11   d11_sense d11_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis11  d11_sense pm11_g DC 0
+Mp_m11   cmp11 pm11_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis11  nbias nth11_g DC 0
+Mn_th11  cmp11 nth11_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a11 inv1_b11 cmp11   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b11 inv1_b11 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a11 inv1_b11 cmp11   g1m11 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b11 g1m11    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g211  flag11   inv1_b11 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g211  flag11   inv1_b11 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load11 flag11   0 10f
+* --- Channel 12 (x=-2.30) ---
+B_imc12  bl_drv12 0 V = 0.65 + (-1.34718863) * v(vptat)
+R_bl12   bl_drv12 bl12 {Rbl}
+C_bl12   bl12     0     {Cbl}
+Mcm12    vcm_n  phi_az in12 0 nfet_03v3 W=1.0u L=0.28u
+Mbl12    bl12  phi_ev in12 0 nfet_03v3 W=1.0u L=0.28u
+C_az12   in12  g12_raw {Caz}
+Vpmis12  pbias pb12 DC 0
+Mp_c12   c12_src pb12 vdd vdd pfet_03v3 W=4u L=4u
+Msc12    c12_src phi_az d12     0 nfet_03v3 W=0.5u L=0.28u
+Maz12    d12     phi_az g12_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev12    d12_ev  phi_ev d12     0 nfet_03v3 W=1.0u L=0.28u
+Vmis12   g12_raw g12 DC 0
+M12      d12 g12 tail tail nfet_03v3 W=5u L=2u
+Vam12    d12_sense d12_ev DC 0
+Mp_s12   d12_sense d12_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis12  d12_sense pm12_g DC 0
+Mp_m12   cmp12 pm12_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis12  nbias nth12_g DC 0
+Mn_th12  cmp12 nth12_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a12 inv1_b12 cmp12   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b12 inv1_b12 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a12 inv1_b12 cmp12   g1m12 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b12 g1m12    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g212  flag12   inv1_b12 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g212  flag12   inv1_b12 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load12 flag12   0 10f
+* --- Channel 13 (x=-2.50) ---
+B_imc13  bl_drv13 0 V = 0.65 + (-1.46433547) * v(vptat)
+R_bl13   bl_drv13 bl13 {Rbl}
+C_bl13   bl13     0     {Cbl}
+Mcm13    vcm_n  phi_az in13 0 nfet_03v3 W=1.0u L=0.28u
+Mbl13    bl13  phi_ev in13 0 nfet_03v3 W=1.0u L=0.28u
+C_az13   in13  g13_raw {Caz}
+Vpmis13  pbias pb13 DC 0
+Mp_c13   c13_src pb13 vdd vdd pfet_03v3 W=4u L=4u
+Msc13    c13_src phi_az d13     0 nfet_03v3 W=0.5u L=0.28u
+Maz13    d13     phi_az g13_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev13    d13_ev  phi_ev d13     0 nfet_03v3 W=1.0u L=0.28u
+Vmis13   g13_raw g13 DC 0
+M13      d13 g13 tail tail nfet_03v3 W=5u L=2u
+Vam13    d13_sense d13_ev DC 0
+Mp_s13   d13_sense d13_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis13  d13_sense pm13_g DC 0
+Mp_m13   cmp13 pm13_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis13  nbias nth13_g DC 0
+Mn_th13  cmp13 nth13_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a13 inv1_b13 cmp13   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b13 inv1_b13 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a13 inv1_b13 cmp13   g1m13 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b13 g1m13    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g213  flag13   inv1_b13 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g213  flag13   inv1_b13 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load13 flag13   0 10f
+* --- Channel 14 (x=-2.70) ---
+B_imc14  bl_drv14 0 V = 0.65 + (-1.58148230) * v(vptat)
+R_bl14   bl_drv14 bl14 {Rbl}
+C_bl14   bl14     0     {Cbl}
+Mcm14    vcm_n  phi_az in14 0 nfet_03v3 W=1.0u L=0.28u
+Mbl14    bl14  phi_ev in14 0 nfet_03v3 W=1.0u L=0.28u
+C_az14   in14  g14_raw {Caz}
+Vpmis14  pbias pb14 DC 0
+Mp_c14   c14_src pb14 vdd vdd pfet_03v3 W=4u L=4u
+Msc14    c14_src phi_az d14     0 nfet_03v3 W=0.5u L=0.28u
+Maz14    d14     phi_az g14_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev14    d14_ev  phi_ev d14     0 nfet_03v3 W=1.0u L=0.28u
+Vmis14   g14_raw g14 DC 0
+M14      d14 g14 tail tail nfet_03v3 W=5u L=2u
+Vam14    d14_sense d14_ev DC 0
+Mp_s14   d14_sense d14_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis14  d14_sense pm14_g DC 0
+Mp_m14   cmp14 pm14_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis14  nbias nth14_g DC 0
+Mn_th14  cmp14 nth14_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a14 inv1_b14 cmp14   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b14 inv1_b14 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a14 inv1_b14 cmp14   g1m14 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b14 g1m14    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g214  flag14   inv1_b14 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g214  flag14   inv1_b14 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load14 flag14   0 10f
+* --- Channel 15 (x=-2.90) ---
+B_imc15  bl_drv15 0 V = 0.65 + (-1.69862914) * v(vptat)
+R_bl15   bl_drv15 bl15 {Rbl}
+C_bl15   bl15     0     {Cbl}
+Mcm15    vcm_n  phi_az in15 0 nfet_03v3 W=1.0u L=0.28u
+Mbl15    bl15  phi_ev in15 0 nfet_03v3 W=1.0u L=0.28u
+C_az15   in15  g15_raw {Caz}
+Vpmis15  pbias pb15 DC 0
+Mp_c15   c15_src pb15 vdd vdd pfet_03v3 W=4u L=4u
+Msc15    c15_src phi_az d15     0 nfet_03v3 W=0.5u L=0.28u
+Maz15    d15     phi_az g15_raw 0 nfet_03v3 W=0.5u L=0.28u
+Mev15    d15_ev  phi_ev d15     0 nfet_03v3 W=1.0u L=0.28u
+Vmis15   g15_raw g15 DC 0
+M15      d15 g15 tail tail nfet_03v3 W=5u L=2u
+Vam15    d15_sense d15_ev DC 0
+Mp_s15   d15_sense d15_sense vdd vdd pfet_03v3 W=4u L=2u
+Vmmis15  d15_sense pm15_g DC 0
+Mp_m15   cmp15 pm15_g vdd vdd pfet_03v3 W=4u L=2u
+Vtmis15  nbias nth15_g DC 0
+Mn_th15  cmp15 nth15_g 0 0 nfet_03v3 W=10u L=4u
+Mp_g1a15 inv1_b15 cmp15   vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mp_g1b15 inv1_b15 phi_cmp  vdd vdd pfet_03v3 W=0.6u L=0.28u
+Mn_g1a15 inv1_b15 cmp15   g1m15 0 nfet_03v3 W=0.6u L=0.28u
+Mn_g1b15 g1m15    phi_cmp  0      0 nfet_03v3 W=0.6u L=0.28u
+Mp_g215  flag15   inv1_b15 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_g215  flag15   inv1_b15 0   0   nfet_03v3 W=0.4u L=0.28u
+C_load15 flag15   0 10f
+
+* ======================================================================
+* 5. 16-Input CMOS WAKE_CPU Interrupt Tree (4x 4-in NOR -> 4-in NAND)
+* ======================================================================
+* 4-input NOR group 0 -> nor0
+Mp_nr0_0 nrm0_1 flag0 vdd     vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr0_1 nrm0_2 flag1 nrm0_1 vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr0_2 nrm0_3 flag2 nrm0_2 vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr0_3 nor0   flag3 nrm0_3 vdd pfet_03v3 W=1.6u L=0.28u
+Mn_nr0_0 nor0   flag0 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr0_1 nor0   flag1 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr0_2 nor0   flag2 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr0_3 nor0   flag3 0 0 nfet_03v3 W=0.4u L=0.28u
+* 4-input NOR group 1 -> nor1
+Mp_nr1_0 nrm1_1 flag4 vdd     vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr1_1 nrm1_2 flag5 nrm1_1 vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr1_2 nrm1_3 flag6 nrm1_2 vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr1_3 nor1   flag7 nrm1_3 vdd pfet_03v3 W=1.6u L=0.28u
+Mn_nr1_0 nor1   flag4 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr1_1 nor1   flag5 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr1_2 nor1   flag6 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr1_3 nor1   flag7 0 0 nfet_03v3 W=0.4u L=0.28u
+* 4-input NOR group 2 -> nor2
+Mp_nr2_0 nrm2_1 flag8 vdd     vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr2_1 nrm2_2 flag9 nrm2_1 vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr2_2 nrm2_3 flag10 nrm2_2 vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr2_3 nor2   flag11 nrm2_3 vdd pfet_03v3 W=1.6u L=0.28u
+Mn_nr2_0 nor2   flag8 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr2_1 nor2   flag9 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr2_2 nor2   flag10 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr2_3 nor2   flag11 0 0 nfet_03v3 W=0.4u L=0.28u
+* 4-input NOR group 3 -> nor3
+Mp_nr3_0 nrm3_1 flag12 vdd     vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr3_1 nrm3_2 flag13 nrm3_1 vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr3_2 nrm3_3 flag14 nrm3_2 vdd pfet_03v3 W=1.6u L=0.28u
+Mp_nr3_3 nor3   flag15 nrm3_3 vdd pfet_03v3 W=1.6u L=0.28u
+Mn_nr3_0 nor3   flag12 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr3_1 nor3   flag13 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr3_2 nor3   flag14 0 0 nfet_03v3 W=0.4u L=0.28u
+Mn_nr3_3 nor3   flag15 0 0 nfet_03v3 W=0.4u L=0.28u
+* Final 4-input NAND (active-HIGH WAKE_CPU = OR of all 16 flags)
+Mp_wk0 wake_cpu nor0 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mp_wk1 wake_cpu nor1 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mp_wk2 wake_cpu nor2 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mp_wk3 wake_cpu nor3 vdd vdd pfet_03v3 W=0.8u L=0.28u
+Mn_wk0 wake_cpu nor0 wkm1 0 nfet_03v3 W=1.6u L=0.28u
+Mn_wk1 wkm1     nor1 wkm2 0 nfet_03v3 W=1.6u L=0.28u
+Mn_wk2 wkm2     nor2 wkm3 0 nfet_03v3 W=1.6u L=0.28u
+Mn_wk3 wkm3     nor3 0    0 nfet_03v3 W=1.6u L=0.28u
+C_wake wake_cpu 0 20f
+
+.control
+set wr_vecnames
+set wr_singlescale
+echo "trial p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 wake e_sup_pj e_clk_pj e_imc_pj vptat_mv" > /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 1.132220e-03
+alter @m0[w] = 4.926125e-06
+alter Vpmis0 = -1.015923e-03
+alter Vmmis0 = -7.699648e-04
+alter Vtmis0 = 2.874977e-05
+alter Vmis1 = -1.534426e-03
+alter @m1[w] = 5.009131e-06
+alter Vpmis1 = -1.295229e-03
+alter Vmmis1 = -3.390549e-03
+alter Vtmis1 = -6.028503e-04
+alter Vmis2 = 1.406851e-03
+alter @m2[w] = 5.003214e-06
+alter Vpmis2 = -1.005946e-03
+alter Vmmis2 = 1.058499e-03
+alter Vtmis2 = 2.616133e-04
+alter Vmis3 = -2.912666e-04
+alter @m3[w] = 4.974311e-06
+alter Vpmis3 = 4.113453e-04
+alter Vmmis3 = 7.048716e-04
+alter Vtmis3 = 2.933522e-04
+alter Vmis4 = 1.169664e-03
+alter @m4[w] = 4.980579e-06
+alter Vpmis4 = 1.277598e-03
+alter Vmmis4 = -9.725732e-04
+alter Vtmis4 = -2.573895e-04
+alter Vmis5 = 8.619820e-04
+alter @m5[w] = 5.003421e-06
+alter Vpmis5 = 8.931654e-05
+alter Vmmis5 = 4.829488e-04
+alter Vtmis5 = -1.651785e-03
+alter Vmis6 = 2.361743e-03
+alter @m6[w] = 4.981982e-06
+alter Vpmis6 = 1.502326e-03
+alter Vmmis6 = -1.930897e-03
+alter Vtmis6 = -1.898304e-03
+alter Vmis7 = 5.421286e-04
+alter @m7[w] = 4.981366e-06
+alter Vpmis7 = -3.021860e-04
+alter Vmmis7 = -3.861606e-03
+alter Vtmis7 = -7.182965e-04
+alter Vmis8 = 4.987650e-05
+alter @m8[w] = 4.961345e-06
+alter Vpmis8 = -1.061326e-04
+alter Vmmis8 = -1.702248e-03
+alter Vtmis8 = -4.783487e-04
+alter Vmis9 = -1.946193e-03
+alter @m9[w] = 5.070667e-06
+alter Vpmis9 = 1.343761e-03
+alter Vmmis9 = 2.048613e-03
+alter Vtmis9 = -1.154281e-03
+alter Vmis10 = -2.808060e-04
+alter @m10[w] = 5.054605e-06
+alter Vpmis10 = -3.189914e-04
+alter Vmmis10 = 5.631043e-04
+alter Vtmis10 = 1.011328e-03
+alter Vmis11 = -1.439822e-03
+alter @m11[w] = 4.998020e-06
+alter Vpmis11 = 1.672874e-03
+alter Vmmis11 = 1.802778e-03
+alter Vtmis11 = 1.508680e-03
+alter Vmis12 = -1.459681e-03
+alter @m12[w] = 5.053612e-06
+alter Vpmis12 = -1.724441e-03
+alter Vmmis12 = 1.351173e-03
+alter Vtmis12 = -2.616096e-05
+alter Vmis13 = 4.293282e-04
+alter @m13[w] = 5.019248e-06
+alter Vpmis13 = 1.701601e-04
+alter Vmmis13 = -6.489050e-04
+alter Vtmis13 = 1.902465e-04
+alter Vmis14 = -1.161631e-03
+alter @m14[w] = 5.003449e-06
+alter Vpmis14 = -1.824444e-04
+alter Vmmis14 = 2.084734e-03
+alter Vtmis14 = -1.961576e-04
+alter Vmis15 = 1.713784e-03
+alter @m15[w] = 4.964769e-06
+alter Vpmis15 = -9.098655e-04
+alter Vmmis15 = 1.188172e-03
+alter Vtmis15 = 1.195968e-05
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "0 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 1.641521e-03
+alter @m0[w] = 5.018187e-06
+alter Vpmis0 = -1.350992e-03
+alter Vmmis0 = 2.575351e-04
+alter Vtmis0 = -3.844152e-04
+alter Vmis1 = 4.539668e-04
+alter @m1[w] = 4.971730e-06
+alter Vpmis1 = 1.437576e-03
+alter Vmmis1 = 1.280481e-03
+alter Vtmis1 = -7.635986e-04
+alter Vmis2 = -1.744567e-04
+alter @m2[w] = 4.990329e-06
+alter Vpmis2 = -8.529285e-05
+alter Vmmis2 = -2.539831e-03
+alter Vtmis2 = -1.332256e-03
+alter Vmis3 = -7.940544e-04
+alter @m3[w] = 4.995533e-06
+alter Vpmis3 = -1.382853e-03
+alter Vmmis3 = -3.941380e-03
+alter Vtmis3 = 1.280840e-03
+alter Vmis4 = -7.732320e-04
+alter @m4[w] = 4.925821e-06
+alter Vpmis4 = -2.523944e-03
+alter Vmmis4 = 2.295066e-04
+alter Vtmis4 = -7.263396e-04
+alter Vmis5 = -1.412169e-03
+alter @m5[w] = 4.966164e-06
+alter Vpmis5 = -1.559189e-03
+alter Vmmis5 = -9.823065e-04
+alter Vtmis5 = 5.141284e-04
+alter Vmis6 = 1.234390e-03
+alter @m6[w] = 4.955890e-06
+alter Vpmis6 = -1.107833e-03
+alter Vmmis6 = 1.877719e-03
+alter Vtmis6 = 1.289225e-03
+alter Vmis7 = -7.824614e-04
+alter @m7[w] = 5.067865e-06
+alter Vpmis7 = -8.269242e-04
+alter Vmmis7 = 5.270586e-04
+alter Vtmis7 = 9.387061e-04
+alter Vmis8 = 2.566819e-03
+alter @m8[w] = 4.946678e-06
+alter Vpmis8 = 1.197957e-03
+alter Vmmis8 = -1.580813e-04
+alter Vtmis8 = -6.137225e-04
+alter Vmis9 = 1.946002e-03
+alter @m9[w] = 4.998568e-06
+alter Vpmis9 = 6.997872e-04
+alter Vmmis9 = -3.565879e-03
+alter Vtmis9 = -7.173557e-05
+alter Vmis10 = -1.926582e-03
+alter @m10[w] = 5.001948e-06
+alter Vpmis10 = -4.489371e-04
+alter Vmmis10 = 2.353216e-04
+alter Vtmis10 = -6.813590e-04
+alter Vmis11 = -3.128982e-03
+alter @m11[w] = 5.025258e-06
+alter Vpmis11 = -1.177807e-03
+alter Vmmis11 = -3.022214e-03
+alter Vtmis11 = 1.105718e-03
+alter Vmis12 = 1.362338e-04
+alter @m12[w] = 5.008961e-06
+alter Vpmis12 = 1.049212e-03
+alter Vmmis12 = -1.401495e-03
+alter Vtmis12 = -3.839901e-04
+alter Vmis13 = 1.289392e-03
+alter @m13[w] = 5.038340e-06
+alter Vpmis13 = 3.336618e-03
+alter Vmmis13 = -5.286525e-03
+alter Vtmis13 = -6.113594e-04
+alter Vmis14 = -1.674469e-03
+alter @m14[w] = 5.025957e-06
+alter Vpmis14 = -2.197066e-04
+alter Vmmis14 = -1.960318e-04
+alter Vtmis14 = -1.190378e-04
+alter Vmis15 = -7.739472e-04
+alter @m15[w] = 5.031125e-06
+alter Vpmis15 = -1.339101e-03
+alter Vmmis15 = 2.508519e-04
+alter Vtmis15 = -1.434940e-03
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "1 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 4.022189e-04
+alter @m0[w] = 5.011367e-06
+alter Vpmis0 = -2.507388e-03
+alter Vmmis0 = -1.422873e-03
+alter Vtmis0 = 1.131955e-03
+alter Vmis1 = 4.910676e-04
+alter @m1[w] = 5.005150e-06
+alter Vpmis1 = 1.720716e-03
+alter Vmmis1 = -1.345595e-03
+alter Vtmis1 = 2.979003e-04
+alter Vmis2 = 1.794204e-03
+alter @m2[w] = 4.979386e-06
+alter Vpmis2 = -8.945021e-05
+alter Vmmis2 = 6.834847e-04
+alter Vtmis2 = 6.472317e-04
+alter Vmis3 = -2.907943e-03
+alter @m3[w] = 5.013706e-06
+alter Vpmis3 = 4.235962e-04
+alter Vmmis3 = -1.034730e-03
+alter Vtmis3 = -4.383077e-04
+alter Vmis4 = 7.080710e-04
+alter @m4[w] = 4.949060e-06
+alter Vpmis4 = -2.485941e-04
+alter Vmmis4 = -2.651506e-04
+alter Vtmis4 = 4.969230e-05
+alter Vmis5 = -1.413418e-03
+alter @m5[w] = 4.975996e-06
+alter Vpmis5 = -5.795097e-05
+alter Vmmis5 = -2.906427e-04
+alter Vtmis5 = 2.090377e-04
+alter Vmis6 = -1.372592e-03
+alter @m6[w] = 4.998334e-06
+alter Vpmis6 = 1.782334e-03
+alter Vmmis6 = -2.948287e-04
+alter Vtmis6 = 1.204907e-04
+alter Vmis7 = -2.552205e-03
+alter @m7[w] = 4.996951e-06
+alter Vpmis7 = 2.242659e-04
+alter Vmmis7 = -1.682025e-03
+alter Vtmis7 = 9.323660e-04
+alter Vmis8 = -2.671431e-03
+alter @m8[w] = 5.007621e-06
+alter Vpmis8 = 2.055464e-03
+alter Vmmis8 = 5.046578e-04
+alter Vtmis8 = 1.540828e-04
+alter Vmis9 = 1.690850e-03
+alter @m9[w] = 5.043313e-06
+alter Vpmis9 = -1.369518e-03
+alter Vmmis9 = -6.295927e-03
+alter Vtmis9 = -7.574133e-04
+alter Vmis10 = 7.432145e-04
+alter @m10[w] = 5.019998e-06
+alter Vpmis10 = 1.567178e-03
+alter Vmmis10 = 1.980009e-03
+alter Vtmis10 = 1.818377e-04
+alter Vmis11 = -3.101694e-03
+alter @m11[w] = 5.037225e-06
+alter Vpmis11 = 1.353368e-03
+alter Vmmis11 = 3.793339e-04
+alter Vtmis11 = -3.866483e-04
+alter Vmis12 = 2.692170e-03
+alter @m12[w] = 4.998931e-06
+alter Vpmis12 = 9.654766e-04
+alter Vmmis12 = -4.601059e-04
+alter Vtmis12 = -5.374157e-04
+alter Vmis13 = -1.714143e-04
+alter @m13[w] = 4.954551e-06
+alter Vpmis13 = 5.860259e-04
+alter Vmmis13 = -2.436084e-03
+alter Vtmis13 = -3.090084e-05
+alter Vmis14 = 6.427916e-04
+alter @m14[w] = 4.933563e-06
+alter Vpmis14 = -1.287253e-04
+alter Vmmis14 = 5.434118e-04
+alter Vtmis14 = -9.011432e-05
+alter Vmis15 = 1.692549e-04
+alter @m15[w] = 4.972980e-06
+alter Vpmis15 = 3.329589e-03
+alter Vmmis15 = -5.244780e-04
+alter Vtmis15 = 5.663148e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "2 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 2.072947e-03
+alter @m0[w] = 4.982025e-06
+alter Vpmis0 = -2.588047e-03
+alter Vmmis0 = 2.244181e-03
+alter Vtmis0 = 9.783714e-04
+alter Vmis1 = -1.382486e-03
+alter @m1[w] = 4.999742e-06
+alter Vpmis1 = -1.996195e-03
+alter Vmmis1 = 1.438414e-03
+alter Vtmis1 = 7.104620e-04
+alter Vmis2 = -1.841283e-03
+alter @m2[w] = 5.010541e-06
+alter Vpmis2 = 2.081382e-05
+alter Vmmis2 = -1.274476e-03
+alter Vtmis2 = 1.627203e-03
+alter Vmis3 = -6.890414e-06
+alter @m3[w] = 4.966522e-06
+alter Vpmis3 = 1.917734e-03
+alter Vmmis3 = -5.089006e-04
+alter Vtmis3 = -4.617318e-04
+alter Vmis4 = 5.019525e-04
+alter @m4[w] = 4.955639e-06
+alter Vpmis4 = -2.736709e-04
+alter Vmmis4 = -9.232158e-04
+alter Vtmis4 = -2.169010e-04
+alter Vmis5 = -2.098844e-03
+alter @m5[w] = 5.075206e-06
+alter Vpmis5 = 1.754343e-03
+alter Vmmis5 = -2.242689e-03
+alter Vtmis5 = -9.831395e-04
+alter Vmis6 = -3.232943e-03
+alter @m6[w] = 5.026984e-06
+alter Vpmis6 = 8.254254e-04
+alter Vmmis6 = -1.135176e-03
+alter Vtmis6 = 9.841157e-04
+alter Vmis7 = -2.967126e-03
+alter @m7[w] = 4.974352e-06
+alter Vpmis7 = 6.735335e-04
+alter Vmmis7 = 5.054255e-04
+alter Vtmis7 = -1.097849e-04
+alter Vmis8 = 3.071132e-03
+alter @m8[w] = 5.040073e-06
+alter Vpmis8 = -1.257819e-03
+alter Vmmis8 = -2.572438e-03
+alter Vtmis8 = -1.973289e-04
+alter Vmis9 = 2.137193e-03
+alter @m9[w] = 5.019229e-06
+alter Vpmis9 = 1.564952e-03
+alter Vmmis9 = 7.780820e-04
+alter Vtmis9 = 2.062046e-04
+alter Vmis10 = 1.555053e-03
+alter @m10[w] = 5.000106e-06
+alter Vpmis10 = -4.851774e-04
+alter Vmmis10 = -1.643457e-03
+alter Vtmis10 = -2.246205e-04
+alter Vmis11 = -3.886384e-03
+alter @m11[w] = 4.970223e-06
+alter Vpmis11 = -1.866659e-03
+alter Vmmis11 = 5.478571e-04
+alter Vtmis11 = 7.414753e-04
+alter Vmis12 = 1.719438e-03
+alter @m12[w] = 5.010993e-06
+alter Vpmis12 = -6.171064e-05
+alter Vmmis12 = -2.579997e-03
+alter Vtmis12 = 1.166811e-03
+alter Vmis13 = 1.540548e-03
+alter @m13[w] = 4.971654e-06
+alter Vpmis13 = -2.542110e-04
+alter Vmmis13 = 3.618942e-04
+alter Vtmis13 = -1.316059e-03
+alter Vmis14 = -4.923148e-04
+alter @m14[w] = 4.996101e-06
+alter Vpmis14 = -1.366319e-03
+alter Vmmis14 = -1.488416e-03
+alter Vtmis14 = 4.543554e-04
+alter Vmis15 = 1.664253e-03
+alter @m15[w] = 5.008820e-06
+alter Vpmis15 = -1.509278e-03
+alter Vmmis15 = 1.063169e-03
+alter Vtmis15 = -1.475952e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "3 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 7.783943e-04
+alter @m0[w] = 5.032892e-06
+alter Vpmis0 = -4.853819e-04
+alter Vmmis0 = -1.148681e-03
+alter Vtmis0 = 1.517127e-03
+alter Vmis1 = -2.573084e-05
+alter @m1[w] = 4.997463e-06
+alter Vpmis1 = 1.439371e-03
+alter Vmmis1 = -4.642543e-04
+alter Vtmis1 = -7.430052e-05
+alter Vmis2 = 3.321975e-04
+alter @m2[w] = 4.950213e-06
+alter Vpmis2 = -1.964489e-04
+alter Vmmis2 = 2.507899e-03
+alter Vtmis2 = -1.696932e-04
+alter Vmis3 = -1.033645e-03
+alter @m3[w] = 5.009861e-06
+alter Vpmis3 = -2.002550e-03
+alter Vmmis3 = -8.532403e-04
+alter Vtmis3 = -1.018387e-03
+alter Vmis4 = -1.313681e-03
+alter @m4[w] = 4.982699e-06
+alter Vpmis4 = 1.231607e-03
+alter Vmmis4 = 2.010671e-03
+alter Vtmis4 = -1.395384e-04
+alter Vmis5 = -9.466713e-04
+alter @m5[w] = 4.977757e-06
+alter Vpmis5 = 1.506820e-03
+alter Vmmis5 = -2.516452e-03
+alter Vtmis5 = 7.277853e-04
+alter Vmis6 = 1.486126e-03
+alter @m6[w] = 5.012754e-06
+alter Vpmis6 = -2.044660e-03
+alter Vmmis6 = 2.097702e-03
+alter Vtmis6 = -4.056775e-04
+alter Vmis7 = 6.276711e-04
+alter @m7[w] = 5.052709e-06
+alter Vpmis7 = -4.041408e-05
+alter Vmmis7 = -1.583473e-03
+alter Vtmis7 = 5.680199e-05
+alter Vmis8 = 1.781025e-03
+alter @m8[w] = 5.039378e-06
+alter Vpmis8 = -2.182842e-04
+alter Vmmis8 = -2.167795e-03
+alter Vtmis8 = -6.434366e-04
+alter Vmis9 = -1.737118e-03
+alter @m9[w] = 5.031257e-06
+alter Vpmis9 = -2.480590e-03
+alter Vmmis9 = -4.136145e-04
+alter Vtmis9 = -8.053792e-04
+alter Vmis10 = 4.446451e-04
+alter @m10[w] = 5.070716e-06
+alter Vpmis10 = 1.265152e-04
+alter Vmmis10 = -1.800098e-03
+alter Vtmis10 = 2.317270e-04
+alter Vmis11 = 1.257509e-03
+alter @m11[w] = 5.073536e-06
+alter Vpmis11 = 5.693213e-04
+alter Vmmis11 = -1.110380e-03
+alter Vtmis11 = -8.171360e-04
+alter Vmis12 = -1.781782e-03
+alter @m12[w] = 5.028279e-06
+alter Vpmis12 = 1.863618e-04
+alter Vmmis12 = 4.007258e-04
+alter Vtmis12 = 2.699646e-04
+alter Vmis13 = -1.823524e-03
+alter @m13[w] = 4.949005e-06
+alter Vpmis13 = -1.672811e-04
+alter Vmmis13 = 5.556017e-03
+alter Vtmis13 = -8.427422e-06
+alter Vmis14 = 1.736468e-03
+alter @m14[w] = 5.047159e-06
+alter Vpmis14 = -2.954418e-04
+alter Vmmis14 = 8.815430e-04
+alter Vtmis14 = 5.171060e-04
+alter Vmis15 = -1.099080e-03
+alter @m15[w] = 5.029797e-06
+alter Vpmis15 = -1.629127e-03
+alter Vmmis15 = -2.714162e-03
+alter Vtmis15 = -8.834579e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "4 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 1.035316e-03
+alter @m0[w] = 5.000533e-06
+alter Vpmis0 = -1.219713e-03
+alter Vmmis0 = 3.919427e-03
+alter Vtmis0 = 7.729393e-04
+alter Vmis1 = -6.662418e-04
+alter @m1[w] = 5.008325e-06
+alter Vpmis1 = 3.953651e-04
+alter Vmmis1 = -1.219849e-03
+alter Vtmis1 = 1.011098e-03
+alter Vmis2 = 9.980087e-04
+alter @m2[w] = 5.004507e-06
+alter Vpmis2 = 2.939993e-04
+alter Vmmis2 = -1.092239e-03
+alter Vtmis2 = 6.371216e-04
+alter Vmis3 = 3.321626e-03
+alter @m3[w] = 4.967140e-06
+alter Vpmis3 = -1.280736e-03
+alter Vmmis3 = -1.542694e-03
+alter Vtmis3 = 3.338089e-04
+alter Vmis4 = 8.566505e-04
+alter @m4[w] = 4.942218e-06
+alter Vpmis4 = 2.065652e-03
+alter Vmmis4 = 9.213696e-04
+alter Vtmis4 = -1.012598e-03
+alter Vmis5 = -5.041278e-04
+alter @m5[w] = 4.991787e-06
+alter Vpmis5 = 8.958089e-04
+alter Vmmis5 = 7.060902e-04
+alter Vtmis5 = 3.522878e-04
+alter Vmis6 = 2.642281e-03
+alter @m6[w] = 5.023100e-06
+alter Vpmis6 = 2.794295e-03
+alter Vmmis6 = -9.268114e-04
+alter Vtmis6 = 1.879697e-04
+alter Vmis7 = 2.178429e-03
+alter @m7[w] = 4.911702e-06
+alter Vpmis7 = -1.124063e-03
+alter Vmmis7 = -1.071898e-03
+alter Vtmis7 = 4.553735e-04
+alter Vmis8 = -2.946763e-04
+alter @m8[w] = 4.973797e-06
+alter Vpmis8 = 2.056705e-03
+alter Vmmis8 = 1.780849e-03
+alter Vtmis8 = 4.523050e-04
+alter Vmis9 = -2.767974e-03
+alter @m9[w] = 5.014049e-06
+alter Vpmis9 = -8.017542e-04
+alter Vmmis9 = -1.007888e-03
+alter Vtmis9 = 3.843735e-04
+alter Vmis10 = 3.960086e-03
+alter @m10[w] = 4.986524e-06
+alter Vpmis10 = -1.502545e-03
+alter Vmmis10 = -2.004071e-03
+alter Vtmis10 = 5.689112e-04
+alter Vmis11 = -2.338091e-04
+alter @m11[w] = 4.957955e-06
+alter Vpmis11 = -2.149059e-04
+alter Vmmis11 = 1.812233e-03
+alter Vtmis11 = 2.343292e-04
+alter Vmis12 = -2.535647e-04
+alter @m12[w] = 5.010275e-06
+alter Vpmis12 = 1.693080e-03
+alter Vmmis12 = 2.246662e-03
+alter Vtmis12 = 5.317814e-04
+alter Vmis13 = 3.373259e-05
+alter @m13[w] = 5.022438e-06
+alter Vpmis13 = 1.338043e-03
+alter Vmmis13 = 2.357927e-03
+alter Vtmis13 = -1.205431e-03
+alter Vmis14 = 5.062237e-04
+alter @m14[w] = 4.998670e-06
+alter Vpmis14 = -1.329562e-03
+alter Vmmis14 = -1.056876e-03
+alter Vtmis14 = -1.068758e-03
+alter Vmis15 = 1.286269e-03
+alter @m15[w] = 4.969467e-06
+alter Vpmis15 = 2.980452e-03
+alter Vmmis15 = 2.018724e-03
+alter Vtmis15 = 1.130148e-03
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "5 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 8.698453e-04
+alter @m0[w] = 5.006392e-06
+alter Vpmis0 = -1.598455e-04
+alter Vmmis0 = 8.998836e-04
+alter Vtmis0 = -9.310052e-04
+alter Vmis1 = 5.140500e-04
+alter @m1[w] = 5.039733e-06
+alter Vpmis1 = -1.359958e-03
+alter Vmmis1 = -1.989769e-03
+alter Vtmis1 = 1.128867e-04
+alter Vmis2 = -1.580639e-03
+alter @m2[w] = 4.984027e-06
+alter Vpmis2 = -7.648241e-04
+alter Vmmis2 = 9.791452e-05
+alter Vtmis2 = -2.803556e-04
+alter Vmis3 = 1.319676e-03
+alter @m3[w] = 5.011473e-06
+alter Vpmis3 = 2.088632e-03
+alter Vmmis3 = -7.304333e-04
+alter Vtmis3 = 1.836213e-04
+alter Vmis4 = -2.792446e-03
+alter @m4[w] = 4.978799e-06
+alter Vpmis4 = 1.473171e-03
+alter Vmmis4 = 2.068093e-04
+alter Vtmis4 = 1.186418e-03
+alter Vmis5 = -1.155323e-04
+alter @m5[w] = 5.048665e-06
+alter Vpmis5 = -6.056902e-04
+alter Vmmis5 = -3.730270e-03
+alter Vtmis5 = 4.585314e-04
+alter Vmis6 = 4.588707e-04
+alter @m6[w] = 4.976169e-06
+alter Vpmis6 = 1.392272e-03
+alter Vmmis6 = 1.950122e-03
+alter Vtmis6 = -5.772608e-04
+alter Vmis7 = -8.931599e-05
+alter @m7[w] = 4.965364e-06
+alter Vpmis7 = 4.284439e-03
+alter Vmmis7 = 2.155362e-03
+alter Vtmis7 = -2.075649e-04
+alter Vmis8 = -3.022161e-04
+alter @m8[w] = 5.005918e-06
+alter Vpmis8 = 1.885585e-03
+alter Vmmis8 = -1.071242e-03
+alter Vtmis8 = 5.577586e-04
+alter Vmis9 = -2.375309e-03
+alter @m9[w] = 4.976432e-06
+alter Vpmis9 = 3.877127e-04
+alter Vmmis9 = 2.722997e-03
+alter Vtmis9 = -6.708584e-04
+alter Vmis10 = 2.167326e-03
+alter @m10[w] = 4.961437e-06
+alter Vpmis10 = -1.941919e-03
+alter Vmmis10 = 2.138327e-03
+alter Vtmis10 = -8.027543e-04
+alter Vmis11 = -6.201328e-04
+alter @m11[w] = 5.007143e-06
+alter Vpmis11 = -1.341149e-03
+alter Vmmis11 = -1.622876e-03
+alter Vtmis11 = -1.926481e-05
+alter Vmis12 = 7.337852e-04
+alter @m12[w] = 5.016852e-06
+alter Vpmis12 = -4.938706e-04
+alter Vmmis12 = 1.649819e-03
+alter Vtmis12 = 6.477801e-04
+alter Vmis13 = 1.382531e-03
+alter @m13[w] = 5.014006e-06
+alter Vpmis13 = -2.993218e-04
+alter Vmmis13 = 4.578773e-04
+alter Vtmis13 = -1.224178e-03
+alter Vmis14 = -1.609405e-03
+alter @m14[w] = 4.973506e-06
+alter Vpmis14 = -1.982382e-03
+alter Vmmis14 = 9.150414e-04
+alter Vtmis14 = 7.019704e-04
+alter Vmis15 = -6.073716e-04
+alter @m15[w] = 4.996237e-06
+alter Vpmis15 = 2.373449e-03
+alter Vmmis15 = 7.927999e-04
+alter Vtmis15 = 4.323332e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "6 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = -2.802249e-04
+alter @m0[w] = 5.042759e-06
+alter Vpmis0 = -2.827906e-04
+alter Vmmis0 = 5.801574e-04
+alter Vtmis0 = 6.587276e-04
+alter Vmis1 = -1.009567e-03
+alter @m1[w] = 4.978282e-06
+alter Vpmis1 = 9.529483e-04
+alter Vmmis1 = -2.232996e-03
+alter Vtmis1 = 1.475639e-03
+alter Vmis2 = -1.409926e-03
+alter @m2[w] = 5.029441e-06
+alter Vpmis2 = 9.324861e-04
+alter Vmmis2 = -9.582788e-06
+alter Vtmis2 = -3.779890e-04
+alter Vmis3 = 1.389299e-03
+alter @m3[w] = 4.936813e-06
+alter Vpmis3 = 2.115968e-03
+alter Vmmis3 = 2.152933e-03
+alter Vtmis3 = -1.705952e-04
+alter Vmis4 = 6.285673e-04
+alter @m4[w] = 4.984229e-06
+alter Vpmis4 = -2.003924e-03
+alter Vmmis4 = -2.203731e-03
+alter Vtmis4 = 2.523879e-04
+alter Vmis5 = -5.708455e-04
+alter @m5[w] = 5.002297e-06
+alter Vpmis5 = -1.665452e-03
+alter Vmmis5 = 1.661317e-03
+alter Vtmis5 = 2.183377e-04
+alter Vmis6 = -2.704004e-03
+alter @m6[w] = 5.004765e-06
+alter Vpmis6 = -8.703434e-04
+alter Vmmis6 = 9.419270e-04
+alter Vtmis6 = 1.201722e-03
+alter Vmis7 = -2.527501e-04
+alter @m7[w] = 4.993754e-06
+alter Vpmis7 = -7.093861e-04
+alter Vmmis7 = 1.751531e-03
+alter Vtmis7 = -8.047810e-04
+alter Vmis8 = -1.328521e-03
+alter @m8[w] = 5.003998e-06
+alter Vpmis8 = 4.187246e-04
+alter Vmmis8 = 7.614993e-04
+alter Vtmis8 = 2.140604e-04
+alter Vmis9 = 9.645203e-04
+alter @m9[w] = 5.021517e-06
+alter Vpmis9 = -2.701075e-04
+alter Vmmis9 = -5.013861e-04
+alter Vtmis9 = 2.446788e-06
+alter Vmis10 = 2.542671e-03
+alter @m10[w] = 5.031423e-06
+alter Vpmis10 = -1.023459e-04
+alter Vmmis10 = 3.639069e-03
+alter Vtmis10 = -7.374130e-04
+alter Vmis11 = 2.161111e-04
+alter @m11[w] = 4.960989e-06
+alter Vpmis11 = 6.169989e-04
+alter Vmmis11 = -3.418606e-04
+alter Vtmis11 = 3.769541e-04
+alter Vmis12 = 8.988930e-04
+alter @m12[w] = 4.986651e-06
+alter Vpmis12 = 2.068665e-03
+alter Vmmis12 = -2.376417e-03
+alter Vtmis12 = -1.092766e-04
+alter Vmis13 = -4.268587e-04
+alter @m13[w] = 5.051169e-06
+alter Vpmis13 = -1.963773e-03
+alter Vmmis13 = 5.563662e-03
+alter Vtmis13 = -8.028735e-04
+alter Vmis14 = 1.180982e-03
+alter @m14[w] = 4.973187e-06
+alter Vpmis14 = 3.473756e-04
+alter Vmmis14 = -5.202846e-03
+alter Vtmis14 = -1.671123e-04
+alter Vmis15 = -6.016199e-04
+alter @m15[w] = 4.970096e-06
+alter Vpmis15 = 2.334336e-03
+alter Vmmis15 = -4.612991e-05
+alter Vtmis15 = -8.682352e-05
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "7 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = -2.698165e-03
+alter @m0[w] = 5.036985e-06
+alter Vpmis0 = -2.531697e-03
+alter Vmmis0 = -1.964813e-03
+alter Vtmis0 = 4.935168e-04
+alter Vmis1 = 2.163422e-03
+alter @m1[w] = 5.060838e-06
+alter Vpmis1 = 1.325849e-03
+alter Vmmis1 = 1.712863e-03
+alter Vtmis1 = 5.105470e-04
+alter Vmis2 = 2.337972e-03
+alter @m2[w] = 4.992086e-06
+alter Vpmis2 = -2.777382e-04
+alter Vmmis2 = -1.100611e-03
+alter Vtmis2 = 3.950017e-04
+alter Vmis3 = 3.020334e-04
+alter @m3[w] = 5.032064e-06
+alter Vpmis3 = -3.354524e-03
+alter Vmmis3 = -4.343396e-04
+alter Vtmis3 = 1.098803e-03
+alter Vmis4 = -1.569756e-03
+alter @m4[w] = 4.983207e-06
+alter Vpmis4 = 7.719199e-04
+alter Vmmis4 = -9.310684e-04
+alter Vtmis4 = -1.159117e-03
+alter Vmis5 = 3.818567e-05
+alter @m5[w] = 5.023673e-06
+alter Vpmis5 = 3.761563e-04
+alter Vmmis5 = 1.795777e-03
+alter Vtmis5 = 9.177485e-04
+alter Vmis6 = 3.908905e-04
+alter @m6[w] = 4.957968e-06
+alter Vpmis6 = -2.145339e-03
+alter Vmmis6 = 3.392313e-04
+alter Vtmis6 = -4.949070e-04
+alter Vmis7 = 1.486863e-03
+alter @m7[w] = 4.966607e-06
+alter Vpmis7 = -1.672276e-03
+alter Vmmis7 = -4.457106e-03
+alter Vtmis7 = 2.160388e-04
+alter Vmis8 = -5.337047e-04
+alter @m8[w] = 5.015004e-06
+alter Vpmis8 = 1.063206e-03
+alter Vmmis8 = -3.913395e-03
+alter Vtmis8 = 2.580415e-04
+alter Vmis9 = -1.665281e-03
+alter @m9[w] = 5.017823e-06
+alter Vpmis9 = 7.361035e-04
+alter Vmmis9 = -4.317238e-04
+alter Vtmis9 = 5.627486e-04
+alter Vmis10 = -5.543792e-04
+alter @m10[w] = 5.016902e-06
+alter Vpmis10 = 1.769282e-04
+alter Vmmis10 = 4.277870e-03
+alter Vtmis10 = 6.990064e-04
+alter Vmis11 = 3.903953e-04
+alter @m11[w] = 4.962566e-06
+alter Vpmis11 = 4.260572e-04
+alter Vmmis11 = 1.474623e-03
+alter Vtmis11 = -1.569020e-03
+alter Vmis12 = 2.820920e-03
+alter @m12[w] = 5.016250e-06
+alter Vpmis12 = -2.185813e-03
+alter Vmmis12 = 7.073531e-04
+alter Vtmis12 = 2.557947e-04
+alter Vmis13 = 1.316304e-03
+alter @m13[w] = 5.039805e-06
+alter Vpmis13 = 4.851823e-04
+alter Vmmis13 = 3.213832e-04
+alter Vtmis13 = -8.392314e-04
+alter Vmis14 = 1.423118e-03
+alter @m14[w] = 4.984722e-06
+alter Vpmis14 = 6.086205e-04
+alter Vmmis14 = -1.529102e-03
+alter Vtmis14 = -1.112920e-03
+alter Vmis15 = -1.234348e-04
+alter @m15[w] = 4.998603e-06
+alter Vpmis15 = 2.456191e-03
+alter Vmmis15 = -1.786909e-03
+alter Vtmis15 = -3.892164e-05
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "8 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 1.263352e-03
+alter @m0[w] = 4.981994e-06
+alter Vpmis0 = 7.414638e-04
+alter Vmmis0 = -1.574835e-04
+alter Vtmis0 = 6.794514e-05
+alter Vmis1 = 1.504859e-03
+alter @m1[w] = 4.995282e-06
+alter Vpmis1 = 8.102559e-04
+alter Vmmis1 = 2.470667e-03
+alter Vtmis1 = 1.292033e-03
+alter Vmis2 = -1.130044e-03
+alter @m2[w] = 5.040395e-06
+alter Vpmis2 = 1.094529e-04
+alter Vmmis2 = -1.651257e-03
+alter Vtmis2 = 3.951442e-04
+alter Vmis3 = -1.687274e-03
+alter @m3[w] = 5.017230e-06
+alter Vpmis3 = -4.953688e-04
+alter Vmmis3 = -3.758491e-05
+alter Vtmis3 = 1.246629e-03
+alter Vmis4 = 1.121090e-03
+alter @m4[w] = 4.962435e-06
+alter Vpmis4 = 3.268088e-03
+alter Vmmis4 = 3.906872e-03
+alter Vtmis4 = -7.861325e-04
+alter Vmis5 = -2.074536e-03
+alter @m5[w] = 4.992094e-06
+alter Vpmis5 = -1.134053e-03
+alter Vmmis5 = 1.634884e-03
+alter Vtmis5 = 2.949812e-04
+alter Vmis6 = 8.743712e-04
+alter @m6[w] = 4.990761e-06
+alter Vpmis6 = -1.557510e-03
+alter Vmmis6 = -1.256209e-03
+alter Vtmis6 = -7.719965e-04
+alter Vmis7 = -1.823468e-03
+alter @m7[w] = 5.040312e-06
+alter Vpmis7 = 1.977766e-03
+alter Vmmis7 = 1.502142e-03
+alter Vtmis7 = -6.720698e-04
+alter Vmis8 = -1.451486e-03
+alter @m8[w] = 4.987038e-06
+alter Vpmis8 = 2.036691e-03
+alter Vmmis8 = -3.520987e-03
+alter Vtmis8 = -6.593991e-04
+alter Vmis9 = 7.671606e-05
+alter @m9[w] = 4.993989e-06
+alter Vpmis9 = -1.101626e-03
+alter Vmmis9 = -3.985338e-03
+alter Vtmis9 = 3.416174e-04
+alter Vmis10 = 2.877904e-05
+alter @m10[w] = 4.974717e-06
+alter Vpmis10 = 3.543864e-04
+alter Vmmis10 = 1.426996e-03
+alter Vtmis10 = 8.963649e-04
+alter Vmis11 = -6.534872e-04
+alter @m11[w] = 5.007822e-06
+alter Vpmis11 = -1.903800e-03
+alter Vmmis11 = -8.246791e-04
+alter Vtmis11 = 2.438391e-04
+alter Vmis12 = 2.029584e-03
+alter @m12[w] = 5.005189e-06
+alter Vpmis12 = 3.013874e-03
+alter Vmmis12 = -3.889919e-03
+alter Vtmis12 = 1.003637e-04
+alter Vmis13 = -1.115681e-03
+alter @m13[w] = 5.006974e-06
+alter Vpmis13 = -2.044915e-03
+alter Vmmis13 = 8.615472e-04
+alter Vtmis13 = 1.117654e-04
+alter Vmis14 = 1.127437e-03
+alter @m14[w] = 4.985769e-06
+alter Vpmis14 = -3.528480e-04
+alter Vmmis14 = 2.742098e-03
+alter Vtmis14 = -1.460021e-04
+alter Vmis15 = 7.575233e-04
+alter @m15[w] = 5.005399e-06
+alter Vpmis15 = -2.200125e-03
+alter Vmmis15 = 1.228798e-03
+alter Vtmis15 = 1.522478e-03
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "9 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = -1.394644e-03
+alter @m0[w] = 4.966944e-06
+alter Vpmis0 = 1.652559e-03
+alter Vmmis0 = -2.528124e-03
+alter Vtmis0 = 6.974327e-04
+alter Vmis1 = -1.073614e-03
+alter @m1[w] = 4.986971e-06
+alter Vpmis1 = -2.258431e-04
+alter Vmmis1 = -1.252550e-03
+alter Vtmis1 = 6.219893e-04
+alter Vmis2 = -1.552682e-04
+alter @m2[w] = 5.002923e-06
+alter Vpmis2 = 1.550129e-04
+alter Vmmis2 = 1.308130e-03
+alter Vtmis2 = -1.051366e-03
+alter Vmis3 = -3.135229e-03
+alter @m3[w] = 4.985157e-06
+alter Vpmis3 = -4.539055e-04
+alter Vmmis3 = -1.017987e-03
+alter Vtmis3 = -2.136397e-04
+alter Vmis4 = -1.345250e-03
+alter @m4[w] = 5.021617e-06
+alter Vpmis4 = -3.313194e-04
+alter Vmmis4 = -2.178900e-03
+alter Vtmis4 = 1.751220e-04
+alter Vmis5 = -8.815270e-04
+alter @m5[w] = 5.016591e-06
+alter Vpmis5 = 8.996029e-04
+alter Vmmis5 = 1.659959e-04
+alter Vtmis5 = -7.291149e-04
+alter Vmis6 = -1.978625e-04
+alter @m6[w] = 5.026659e-06
+alter Vpmis6 = -4.689821e-04
+alter Vmmis6 = 2.440099e-04
+alter Vtmis6 = -5.428298e-04
+alter Vmis7 = 5.091522e-04
+alter @m7[w] = 4.943022e-06
+alter Vpmis7 = -1.800792e-03
+alter Vmmis7 = -2.471653e-03
+alter Vtmis7 = 8.529748e-04
+alter Vmis8 = -7.663289e-04
+alter @m8[w] = 4.997243e-06
+alter Vpmis8 = -1.879655e-03
+alter Vmmis8 = 3.838447e-03
+alter Vtmis8 = 1.006751e-03
+alter Vmis9 = 1.011023e-03
+alter @m9[w] = 4.992374e-06
+alter Vpmis9 = 1.400199e-05
+alter Vmmis9 = 1.029347e-03
+alter Vtmis9 = -3.719104e-04
+alter Vmis10 = -2.732415e-03
+alter @m10[w] = 5.020918e-06
+alter Vpmis10 = -2.065765e-04
+alter Vmmis10 = -2.124979e-04
+alter Vtmis10 = -1.476098e-05
+alter Vmis11 = 8.757883e-04
+alter @m11[w] = 5.028338e-06
+alter Vpmis11 = -1.802733e-04
+alter Vmmis11 = -1.990814e-03
+alter Vtmis11 = -1.403230e-03
+alter Vmis12 = 6.790615e-04
+alter @m12[w] = 4.971210e-06
+alter Vpmis12 = 5.436320e-04
+alter Vmmis12 = -2.253586e-03
+alter Vtmis12 = -5.962052e-04
+alter Vmis13 = -1.733634e-03
+alter @m13[w] = 5.013856e-06
+alter Vpmis13 = -3.154172e-04
+alter Vmmis13 = -1.877986e-03
+alter Vtmis13 = 2.560935e-04
+alter Vmis14 = -8.023928e-04
+alter @m14[w] = 5.003100e-06
+alter Vpmis14 = 2.717111e-04
+alter Vmmis14 = 1.989574e-03
+alter Vtmis14 = 1.100094e-03
+alter Vmis15 = -8.090396e-04
+alter @m15[w] = 4.969511e-06
+alter Vpmis15 = 1.594082e-03
+alter Vmmis15 = 1.446820e-03
+alter Vtmis15 = 9.342089e-05
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "10 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = -1.114192e-03
+alter @m0[w] = 5.039352e-06
+alter Vpmis0 = 1.467954e-03
+alter Vmmis0 = 7.653524e-04
+alter Vtmis0 = -2.773148e-04
+alter Vmis1 = -1.917619e-03
+alter @m1[w] = 4.987666e-06
+alter Vpmis1 = 4.026537e-04
+alter Vmmis1 = -1.754094e-03
+alter Vtmis1 = -3.013130e-04
+alter Vmis2 = -7.782985e-04
+alter @m2[w] = 4.986497e-06
+alter Vpmis2 = -1.019297e-03
+alter Vmmis2 = 1.313889e-03
+alter Vtmis2 = 1.376516e-03
+alter Vmis3 = -2.510709e-04
+alter @m3[w] = 5.000911e-06
+alter Vpmis3 = 7.007641e-04
+alter Vmmis3 = -9.776751e-04
+alter Vtmis3 = -6.337477e-06
+alter Vmis4 = 4.145538e-04
+alter @m4[w] = 4.959695e-06
+alter Vpmis4 = 3.157185e-03
+alter Vmmis4 = 1.037248e-03
+alter Vtmis4 = -2.546551e-04
+alter Vmis5 = 2.485100e-04
+alter @m5[w] = 4.982536e-06
+alter Vpmis5 = -2.009930e-04
+alter Vmmis5 = 1.201812e-03
+alter Vtmis5 = -1.564230e-04
+alter Vmis6 = 5.261933e-04
+alter @m6[w] = 5.053241e-06
+alter Vpmis6 = -1.182074e-03
+alter Vmmis6 = -9.122611e-04
+alter Vtmis6 = 1.312425e-03
+alter Vmis7 = 6.182027e-04
+alter @m7[w] = 4.983261e-06
+alter Vpmis7 = 1.953676e-03
+alter Vmmis7 = -1.870208e-03
+alter Vtmis7 = -5.680664e-04
+alter Vmis8 = 3.228352e-04
+alter @m8[w] = 4.990544e-06
+alter Vpmis8 = 2.401052e-04
+alter Vmmis8 = -8.912205e-04
+alter Vtmis8 = -6.417703e-04
+alter Vmis9 = -2.578393e-04
+alter @m9[w] = 5.012904e-06
+alter Vpmis9 = 1.942714e-03
+alter Vmmis9 = -6.773686e-04
+alter Vtmis9 = -1.122418e-03
+alter Vmis10 = -2.579021e-03
+alter @m10[w] = 4.978557e-06
+alter Vpmis10 = -2.570564e-03
+alter Vmmis10 = -3.900893e-04
+alter Vtmis10 = 1.852169e-04
+alter Vmis11 = -8.220870e-04
+alter @m11[w] = 5.046828e-06
+alter Vpmis11 = -1.852028e-03
+alter Vmmis11 = -1.605807e-03
+alter Vtmis11 = -5.786569e-04
+alter Vmis12 = -2.174223e-03
+alter @m12[w] = 5.000029e-06
+alter Vpmis12 = -2.108475e-03
+alter Vmmis12 = 1.748050e-04
+alter Vtmis12 = -1.802640e-04
+alter Vmis13 = -2.508869e-03
+alter @m13[w] = 4.996187e-06
+alter Vpmis13 = 1.272423e-03
+alter Vmmis13 = -2.005421e-04
+alter Vtmis13 = -8.085152e-04
+alter Vmis14 = -1.462556e-03
+alter @m14[w] = 5.014754e-06
+alter Vpmis14 = 1.718575e-03
+alter Vmmis14 = 1.597063e-04
+alter Vtmis14 = 7.236889e-04
+alter Vmis15 = -2.087573e-03
+alter @m15[w] = 4.989444e-06
+alter Vpmis15 = 7.125779e-04
+alter Vmmis15 = -1.108778e-03
+alter Vtmis15 = -1.897339e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "11 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 8.495602e-04
+alter @m0[w] = 4.966857e-06
+alter Vpmis0 = -1.756586e-03
+alter Vmmis0 = 4.441892e-03
+alter Vtmis0 = -3.908376e-04
+alter Vmis1 = 2.087895e-03
+alter @m1[w] = 5.018564e-06
+alter Vpmis1 = 1.743416e-03
+alter Vmmis1 = 2.592277e-03
+alter Vtmis1 = -3.953832e-04
+alter Vmis2 = -1.639420e-03
+alter @m2[w] = 5.083921e-06
+alter Vpmis2 = -2.139841e-03
+alter Vmmis2 = -2.007225e-03
+alter Vtmis2 = -2.142639e-04
+alter Vmis3 = -1.252650e-03
+alter @m3[w] = 5.000788e-06
+alter Vpmis3 = -1.498113e-03
+alter Vmmis3 = 5.225157e-04
+alter Vtmis3 = -1.182970e-05
+alter Vmis4 = -8.396227e-04
+alter @m4[w] = 5.023467e-06
+alter Vpmis4 = -1.778349e-03
+alter Vmmis4 = 3.648478e-03
+alter Vtmis4 = -8.706558e-04
+alter Vmis5 = -1.534895e-03
+alter @m5[w] = 5.019266e-06
+alter Vpmis5 = -7.625135e-04
+alter Vmmis5 = -1.602319e-03
+alter Vtmis5 = 8.282755e-04
+alter Vmis6 = 3.510767e-03
+alter @m6[w] = 5.017189e-06
+alter Vpmis6 = -1.010340e-03
+alter Vmmis6 = 2.116850e-03
+alter Vtmis6 = 1.408516e-03
+alter Vmis7 = 1.779270e-04
+alter @m7[w] = 5.032947e-06
+alter Vpmis7 = 4.606799e-03
+alter Vmmis7 = -9.830993e-05
+alter Vtmis7 = -1.754114e-04
+alter Vmis8 = -3.187571e-03
+alter @m8[w] = 5.009017e-06
+alter Vpmis8 = -1.226823e-03
+alter Vmmis8 = 4.749842e-03
+alter Vtmis8 = -9.535678e-04
+alter Vmis9 = 1.016785e-03
+alter @m9[w] = 5.000298e-06
+alter Vpmis9 = -1.574864e-03
+alter Vmmis9 = 2.556993e-03
+alter Vtmis9 = -3.111426e-04
+alter Vmis10 = -5.877688e-04
+alter @m10[w] = 4.994742e-06
+alter Vpmis10 = -2.660963e-03
+alter Vmmis10 = 5.638420e-04
+alter Vtmis10 = -5.350669e-05
+alter Vmis11 = -9.121551e-04
+alter @m11[w] = 4.961563e-06
+alter Vpmis11 = -9.392467e-05
+alter Vmmis11 = -6.782189e-04
+alter Vtmis11 = 6.870123e-04
+alter Vmis12 = 8.597809e-04
+alter @m12[w] = 4.981504e-06
+alter Vpmis12 = -2.985434e-03
+alter Vmmis12 = -1.067158e-03
+alter Vtmis12 = -7.922765e-04
+alter Vmis13 = -2.931584e-03
+alter @m13[w] = 4.990366e-06
+alter Vpmis13 = -9.510261e-04
+alter Vmmis13 = -8.199654e-05
+alter Vtmis13 = -1.104388e-03
+alter Vmis14 = 2.195346e-03
+alter @m14[w] = 4.999758e-06
+alter Vpmis14 = -3.007290e-04
+alter Vmmis14 = -1.723589e-03
+alter Vtmis14 = -1.299320e-03
+alter Vmis15 = 1.041666e-04
+alter @m15[w] = 5.052453e-06
+alter Vpmis15 = 4.790786e-04
+alter Vmmis15 = -1.503100e-03
+alter Vtmis15 = 9.319890e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "12 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = -1.332407e-03
+alter @m0[w] = 5.046680e-06
+alter Vpmis0 = 5.223260e-04
+alter Vmmis0 = -2.982412e-03
+alter Vtmis0 = -7.318586e-04
+alter Vmis1 = -8.044570e-04
+alter @m1[w] = 4.995448e-06
+alter Vpmis1 = -2.015105e-03
+alter Vmmis1 = 1.181503e-03
+alter Vtmis1 = -7.033244e-04
+alter Vmis2 = 1.164602e-03
+alter @m2[w] = 5.052219e-06
+alter Vpmis2 = 5.557121e-05
+alter Vmmis2 = -2.596633e-04
+alter Vtmis2 = 2.803754e-04
+alter Vmis3 = 1.854649e-03
+alter @m3[w] = 5.058173e-06
+alter Vpmis3 = 1.497370e-03
+alter Vmmis3 = 1.181965e-03
+alter Vtmis3 = 2.317354e-05
+alter Vmis4 = 4.279835e-05
+alter @m4[w] = 4.951027e-06
+alter Vpmis4 = 1.870482e-03
+alter Vmmis4 = 8.195235e-05
+alter Vtmis4 = 6.838095e-04
+alter Vmis5 = -1.402243e-03
+alter @m5[w] = 5.054415e-06
+alter Vpmis5 = 1.580823e-03
+alter Vmmis5 = 8.158462e-04
+alter Vtmis5 = -4.071842e-05
+alter Vmis6 = 7.814037e-04
+alter @m6[w] = 4.999134e-06
+alter Vpmis6 = -8.677818e-04
+alter Vmmis6 = -2.309746e-04
+alter Vtmis6 = 1.303132e-04
+alter Vmis7 = 1.522821e-03
+alter @m7[w] = 5.036471e-06
+alter Vpmis7 = 6.488226e-04
+alter Vmmis7 = 3.065063e-03
+alter Vtmis7 = -1.252405e-03
+alter Vmis8 = 9.511676e-04
+alter @m8[w] = 5.007532e-06
+alter Vpmis8 = -1.294177e-03
+alter Vmmis8 = -4.058574e-04
+alter Vtmis8 = 1.356851e-03
+alter Vmis9 = -1.315989e-03
+alter @m9[w] = 5.030761e-06
+alter Vpmis9 = -1.674408e-04
+alter Vmmis9 = 2.169657e-04
+alter Vtmis9 = 1.524498e-04
+alter Vmis10 = -5.768424e-04
+alter @m10[w] = 4.990104e-06
+alter Vpmis10 = 2.747807e-04
+alter Vmmis10 = 3.483082e-03
+alter Vtmis10 = -5.810205e-04
+alter Vmis11 = -5.887898e-04
+alter @m11[w] = 4.983173e-06
+alter Vpmis11 = 1.451534e-03
+alter Vmmis11 = 2.955417e-04
+alter Vtmis11 = -1.037364e-04
+alter Vmis12 = 1.397643e-03
+alter @m12[w] = 4.982740e-06
+alter Vpmis12 = 5.595924e-04
+alter Vmmis12 = -4.319524e-03
+alter Vtmis12 = -1.900303e-04
+alter Vmis13 = 2.761338e-03
+alter @m13[w] = 5.041538e-06
+alter Vpmis13 = 2.012173e-04
+alter Vmmis13 = 2.651796e-03
+alter Vtmis13 = -1.564989e-04
+alter Vmis14 = 1.065393e-03
+alter @m14[w] = 5.006963e-06
+alter Vpmis14 = -6.160878e-04
+alter Vmmis14 = 1.358588e-05
+alter Vtmis14 = 5.859998e-04
+alter Vmis15 = 1.724339e-03
+alter @m15[w] = 5.021954e-06
+alter Vpmis15 = -2.122015e-03
+alter Vmmis15 = -2.322971e-03
+alter Vtmis15 = -8.935130e-05
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "13 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = -5.503097e-04
+alter @m0[w] = 4.959874e-06
+alter Vpmis0 = 1.313611e-03
+alter Vmmis0 = 6.051970e-04
+alter Vtmis0 = -1.901491e-04
+alter Vmis1 = 1.185463e-03
+alter @m1[w] = 4.980692e-06
+alter Vpmis1 = -1.611839e-03
+alter Vmmis1 = 3.199596e-04
+alter Vtmis1 = -9.642695e-05
+alter Vmis2 = -7.515286e-04
+alter @m2[w] = 4.983770e-06
+alter Vpmis2 = -1.770858e-04
+alter Vmmis2 = 9.249813e-04
+alter Vtmis2 = -4.470651e-04
+alter Vmis3 = -2.522563e-04
+alter @m3[w] = 5.030523e-06
+alter Vpmis3 = 1.110409e-03
+alter Vmmis3 = -4.307811e-04
+alter Vtmis3 = -5.385174e-04
+alter Vmis4 = 8.707238e-04
+alter @m4[w] = 4.967372e-06
+alter Vpmis4 = -1.691756e-03
+alter Vmmis4 = -6.669516e-04
+alter Vtmis4 = 8.054890e-04
+alter Vmis5 = 3.950219e-03
+alter @m5[w] = 5.010808e-06
+alter Vpmis5 = 1.113102e-03
+alter Vmmis5 = 4.658653e-03
+alter Vtmis5 = -8.767331e-04
+alter Vmis6 = 6.805004e-04
+alter @m6[w] = 5.014784e-06
+alter Vpmis6 = 1.816655e-04
+alter Vmmis6 = 2.670924e-03
+alter Vtmis6 = 4.150739e-05
+alter Vmis7 = 3.473326e-03
+alter @m7[w] = 5.017292e-06
+alter Vpmis7 = 1.046594e-03
+alter Vmmis7 = -2.717275e-03
+alter Vtmis7 = -3.732922e-04
+alter Vmis8 = -2.904492e-04
+alter @m8[w] = 5.046894e-06
+alter Vpmis8 = -3.352978e-04
+alter Vmmis8 = -4.126229e-05
+alter Vtmis8 = -5.017633e-04
+alter Vmis9 = 3.326208e-04
+alter @m9[w] = 4.989777e-06
+alter Vpmis9 = 2.929345e-03
+alter Vmmis9 = 2.189617e-03
+alter Vtmis9 = -4.201607e-04
+alter Vmis10 = 5.149835e-04
+alter @m10[w] = 4.991015e-06
+alter Vpmis10 = -8.149030e-04
+alter Vmmis10 = 2.472033e-03
+alter Vtmis10 = 3.299134e-04
+alter Vmis11 = 1.017046e-03
+alter @m11[w] = 5.020158e-06
+alter Vpmis11 = -1.964242e-03
+alter Vmmis11 = 6.913896e-04
+alter Vtmis11 = -3.088813e-04
+alter Vmis12 = -1.838130e-03
+alter @m12[w] = 4.940735e-06
+alter Vpmis12 = -1.514197e-03
+alter Vmmis12 = -1.749292e-03
+alter Vtmis12 = 2.172176e-04
+alter Vmis13 = -6.157915e-04
+alter @m13[w] = 5.023245e-06
+alter Vpmis13 = 7.031573e-04
+alter Vmmis13 = 9.653681e-04
+alter Vtmis13 = 6.781856e-04
+alter Vmis14 = 1.283716e-03
+alter @m14[w] = 4.977244e-06
+alter Vpmis14 = -7.279317e-04
+alter Vmmis14 = -7.122248e-03
+alter Vtmis14 = 5.524949e-04
+alter Vmis15 = 8.356046e-04
+alter @m15[w] = 4.969948e-06
+alter Vpmis15 = 1.032551e-03
+alter Vmmis15 = -5.512888e-04
+alter Vtmis15 = -1.236416e-03
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "14 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 3.591996e-03
+alter @m0[w] = 4.942241e-06
+alter Vpmis0 = 1.795853e-03
+alter Vmmis0 = -1.001142e-03
+alter Vtmis0 = 2.195371e-04
+alter Vmis1 = -1.805436e-03
+alter @m1[w] = 4.940157e-06
+alter Vpmis1 = -1.206723e-03
+alter Vmmis1 = 3.294777e-03
+alter Vtmis1 = -5.818575e-04
+alter Vmis2 = 2.395964e-05
+alter @m2[w] = 4.974925e-06
+alter Vpmis2 = -2.603180e-03
+alter Vmmis2 = -3.187634e-03
+alter Vtmis2 = -9.388468e-05
+alter Vmis3 = 2.150191e-03
+alter @m3[w] = 5.015533e-06
+alter Vpmis3 = -2.513071e-03
+alter Vmmis3 = 3.338486e-03
+alter Vtmis3 = -1.214050e-03
+alter Vmis4 = -1.332992e-03
+alter @m4[w] = 4.991057e-06
+alter Vpmis4 = 6.201187e-04
+alter Vmmis4 = -1.103584e-03
+alter Vtmis4 = -6.688790e-04
+alter Vmis5 = 1.244920e-03
+alter @m5[w] = 5.005817e-06
+alter Vpmis5 = -1.517809e-05
+alter Vmmis5 = -1.609533e-03
+alter Vtmis5 = 2.772270e-04
+alter Vmis6 = -4.965402e-04
+alter @m6[w] = 4.982690e-06
+alter Vpmis6 = 1.432842e-03
+alter Vmmis6 = -2.895126e-03
+alter Vtmis6 = -1.184042e-03
+alter Vmis7 = 8.441659e-04
+alter @m7[w] = 5.009881e-06
+alter Vpmis7 = 2.861439e-04
+alter Vmmis7 = -1.963355e-04
+alter Vtmis7 = 1.758968e-03
+alter Vmis8 = 2.715116e-03
+alter @m8[w] = 4.996408e-06
+alter Vpmis8 = -3.066771e-03
+alter Vmmis8 = 2.926546e-03
+alter Vtmis8 = 1.387271e-04
+alter Vmis9 = -2.135713e-03
+alter @m9[w] = 4.991884e-06
+alter Vpmis9 = 2.969540e-04
+alter Vmmis9 = 7.197545e-04
+alter Vtmis9 = -7.966425e-04
+alter Vmis10 = -7.446293e-04
+alter @m10[w] = 5.048588e-06
+alter Vpmis10 = 1.326519e-03
+alter Vmmis10 = 1.371871e-03
+alter Vtmis10 = -8.185436e-04
+alter Vmis11 = 1.091203e-03
+alter @m11[w] = 4.986507e-06
+alter Vpmis11 = -1.182237e-03
+alter Vmmis11 = -1.181936e-08
+alter Vtmis11 = -9.322444e-05
+alter Vmis12 = 1.663395e-03
+alter @m12[w] = 5.001210e-06
+alter Vpmis12 = -1.579702e-03
+alter Vmmis12 = 1.415277e-03
+alter Vtmis12 = 1.176464e-03
+alter Vmis13 = 2.529983e-03
+alter @m13[w] = 5.010421e-06
+alter Vpmis13 = 1.263555e-03
+alter Vmmis13 = -2.198440e-03
+alter Vtmis13 = 4.981743e-04
+alter Vmis14 = -3.100299e-03
+alter @m14[w] = 4.972886e-06
+alter Vpmis14 = 6.273035e-04
+alter Vmmis14 = -2.125508e-03
+alter Vtmis14 = 2.353222e-04
+alter Vmis15 = -2.244736e-03
+alter @m15[w] = 5.001289e-06
+alter Vpmis15 = 1.147462e-03
+alter Vmmis15 = 3.448050e-03
+alter Vtmis15 = -5.414344e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "15 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = -8.120060e-04
+alter @m0[w] = 5.056661e-06
+alter Vpmis0 = 9.625462e-04
+alter Vmmis0 = 1.305022e-03
+alter Vtmis0 = -8.545560e-04
+alter Vmis1 = 8.044080e-04
+alter @m1[w] = 5.033033e-06
+alter Vpmis1 = -6.338751e-04
+alter Vmmis1 = -3.009417e-04
+alter Vtmis1 = -6.307098e-04
+alter Vmis2 = 4.600051e-04
+alter @m2[w] = 4.960473e-06
+alter Vpmis2 = 6.697960e-04
+alter Vmmis2 = 9.854377e-04
+alter Vtmis2 = 1.179362e-04
+alter Vmis3 = -7.314762e-04
+alter @m3[w] = 4.998705e-06
+alter Vpmis3 = 2.441057e-03
+alter Vmmis3 = 3.280400e-03
+alter Vtmis3 = 7.452793e-04
+alter Vmis4 = -1.736237e-03
+alter @m4[w] = 4.992721e-06
+alter Vpmis4 = -8.906256e-04
+alter Vmmis4 = -2.330374e-03
+alter Vtmis4 = -7.435913e-04
+alter Vmis5 = 1.096811e-03
+alter @m5[w] = 5.006730e-06
+alter Vpmis5 = -9.505294e-04
+alter Vmmis5 = 5.519794e-04
+alter Vtmis5 = -5.196167e-05
+alter Vmis6 = -1.087357e-03
+alter @m6[w] = 4.964364e-06
+alter Vpmis6 = 3.519207e-05
+alter Vmmis6 = -3.865922e-03
+alter Vtmis6 = 1.453786e-03
+alter Vmis7 = 7.082922e-04
+alter @m7[w] = 4.959057e-06
+alter Vpmis7 = -1.175217e-03
+alter Vmmis7 = 4.090604e-03
+alter Vtmis7 = -5.165237e-04
+alter Vmis8 = -1.459562e-03
+alter @m8[w] = 4.990958e-06
+alter Vpmis8 = -2.896579e-03
+alter Vmmis8 = -2.275609e-03
+alter Vtmis8 = 1.604951e-03
+alter Vmis9 = -1.287050e-03
+alter @m9[w] = 4.976010e-06
+alter Vpmis9 = 9.299942e-04
+alter Vmmis9 = 9.576843e-04
+alter Vtmis9 = 4.681326e-04
+alter Vmis10 = -2.139501e-03
+alter @m10[w] = 4.999667e-06
+alter Vpmis10 = 1.530274e-05
+alter Vmmis10 = 1.085618e-03
+alter Vtmis10 = 6.215477e-04
+alter Vmis11 = 9.721979e-04
+alter @m11[w] = 5.006419e-06
+alter Vpmis11 = 2.896299e-03
+alter Vmmis11 = -2.791500e-03
+alter Vtmis11 = 7.515893e-04
+alter Vmis12 = -1.611904e-03
+alter @m12[w] = 5.026756e-06
+alter Vpmis12 = 4.980534e-04
+alter Vmmis12 = 9.104794e-04
+alter Vtmis12 = 4.616685e-05
+alter Vmis13 = 2.007032e-03
+alter @m13[w] = 4.952817e-06
+alter Vpmis13 = -1.202460e-03
+alter Vmmis13 = -3.102067e-04
+alter Vtmis13 = -3.369722e-04
+alter Vmis14 = -9.504511e-04
+alter @m14[w] = 5.000692e-06
+alter Vpmis14 = 3.781504e-05
+alter Vmmis14 = -4.362588e-04
+alter Vtmis14 = -1.255290e-03
+alter Vmis15 = 3.871118e-04
+alter @m15[w] = 4.971219e-06
+alter Vpmis15 = -1.506526e-03
+alter Vmmis15 = -3.074033e-03
+alter Vtmis15 = -2.562712e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "16 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 7.307465e-04
+alter @m0[w] = 5.041124e-06
+alter Vpmis0 = 8.789174e-04
+alter Vmmis0 = 9.913728e-04
+alter Vtmis0 = 4.779867e-04
+alter Vmis1 = 2.455057e-03
+alter @m1[w] = 4.999068e-06
+alter Vpmis1 = 2.222156e-03
+alter Vmmis1 = -1.176086e-05
+alter Vtmis1 = 3.681149e-04
+alter Vmis2 = 1.239724e-04
+alter @m2[w] = 5.050840e-06
+alter Vpmis2 = -1.522739e-03
+alter Vmmis2 = 2.938046e-03
+alter Vtmis2 = -7.913565e-04
+alter Vmis3 = -6.914199e-04
+alter @m3[w] = 5.015361e-06
+alter Vpmis3 = 1.031676e-03
+alter Vmmis3 = 3.546112e-04
+alter Vtmis3 = 5.916013e-04
+alter Vmis4 = -1.545429e-03
+alter @m4[w] = 5.026167e-06
+alter Vpmis4 = 8.013585e-04
+alter Vmmis4 = 2.904406e-03
+alter Vtmis4 = 1.444609e-04
+alter Vmis5 = 1.137921e-03
+alter @m5[w] = 5.029123e-06
+alter Vpmis5 = -2.622260e-04
+alter Vmmis5 = 2.863770e-04
+alter Vtmis5 = 4.310841e-04
+alter Vmis6 = -1.200714e-03
+alter @m6[w] = 5.018297e-06
+alter Vpmis6 = 1.077424e-03
+alter Vmmis6 = -1.311670e-03
+alter Vtmis6 = -8.192161e-05
+alter Vmis7 = -2.189229e-04
+alter @m7[w] = 5.011838e-06
+alter Vpmis7 = -1.182918e-03
+alter Vmmis7 = -3.930843e-04
+alter Vtmis7 = 4.659402e-05
+alter Vmis8 = -3.129581e-03
+alter @m8[w] = 5.051233e-06
+alter Vpmis8 = 7.380738e-04
+alter Vmmis8 = 6.469744e-04
+alter Vtmis8 = 5.212558e-04
+alter Vmis9 = 1.377582e-03
+alter @m9[w] = 4.972222e-06
+alter Vpmis9 = -1.383938e-03
+alter Vmmis9 = 3.411003e-03
+alter Vtmis9 = 1.939723e-04
+alter Vmis10 = -1.249569e-03
+alter @m10[w] = 4.939909e-06
+alter Vpmis10 = -1.039353e-05
+alter Vmmis10 = 2.958030e-04
+alter Vtmis10 = 1.871593e-03
+alter Vmis11 = -1.769599e-03
+alter @m11[w] = 4.998766e-06
+alter Vpmis11 = 8.284069e-05
+alter Vmmis11 = 9.680759e-04
+alter Vtmis11 = -1.041559e-03
+alter Vmis12 = 8.739080e-04
+alter @m12[w] = 5.016790e-06
+alter Vpmis12 = 2.728393e-04
+alter Vmmis12 = -3.063551e-03
+alter Vtmis12 = -1.762495e-03
+alter Vmis13 = 1.339070e-03
+alter @m13[w] = 5.034711e-06
+alter Vpmis13 = -1.184842e-03
+alter Vmmis13 = -2.423803e-03
+alter Vtmis13 = 1.361659e-04
+alter Vmis14 = -1.369459e-03
+alter @m14[w] = 4.977551e-06
+alter Vpmis14 = 8.289996e-04
+alter Vmmis14 = 1.255645e-03
+alter Vtmis14 = 1.051031e-04
+alter Vmis15 = 3.910011e-03
+alter @m15[w] = 5.024431e-06
+alter Vpmis15 = -5.641270e-05
+alter Vmmis15 = 2.122605e-03
+alter Vtmis15 = 5.224043e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "17 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 1.992667e-04
+alter @m0[w] = 4.996394e-06
+alter Vpmis0 = -1.032679e-03
+alter Vmmis0 = -2.253983e-03
+alter Vtmis0 = 1.199924e-03
+alter Vmis1 = -9.203144e-04
+alter @m1[w] = 4.987071e-06
+alter Vpmis1 = -8.653972e-04
+alter Vmmis1 = 9.012369e-04
+alter Vtmis1 = 1.765574e-03
+alter Vmis2 = -5.215328e-04
+alter @m2[w] = 4.961057e-06
+alter Vpmis2 = 1.105087e-03
+alter Vmmis2 = -5.459992e-04
+alter Vtmis2 = -7.800825e-04
+alter Vmis3 = 6.117904e-04
+alter @m3[w] = 4.959742e-06
+alter Vpmis3 = 1.656780e-03
+alter Vmmis3 = -5.113356e-03
+alter Vtmis3 = -3.222625e-04
+alter Vmis4 = 1.739952e-03
+alter @m4[w] = 5.003654e-06
+alter Vpmis4 = -1.492549e-04
+alter Vmmis4 = 1.119092e-03
+alter Vtmis4 = -8.837369e-04
+alter Vmis5 = 9.018995e-04
+alter @m5[w] = 4.989150e-06
+alter Vpmis5 = -2.431725e-03
+alter Vmmis5 = 2.096551e-03
+alter Vtmis5 = 2.327651e-04
+alter Vmis6 = -5.163386e-04
+alter @m6[w] = 4.991477e-06
+alter Vpmis6 = -1.245764e-03
+alter Vmmis6 = -1.412969e-04
+alter Vtmis6 = -2.170841e-04
+alter Vmis7 = 9.178528e-04
+alter @m7[w] = 5.044411e-06
+alter Vpmis7 = -4.196575e-03
+alter Vmmis7 = -9.615162e-04
+alter Vtmis7 = -2.158416e-04
+alter Vmis8 = -1.650644e-03
+alter @m8[w] = 4.977375e-06
+alter Vpmis8 = 7.475801e-04
+alter Vmmis8 = 3.132680e-04
+alter Vtmis8 = 3.011954e-04
+alter Vmis9 = 2.554337e-04
+alter @m9[w] = 4.989417e-06
+alter Vpmis9 = 1.250818e-03
+alter Vmmis9 = 2.425156e-04
+alter Vtmis9 = -7.935786e-04
+alter Vmis10 = 8.111074e-04
+alter @m10[w] = 4.959823e-06
+alter Vpmis10 = 2.013915e-03
+alter Vmmis10 = -2.130325e-05
+alter Vtmis10 = -3.751179e-04
+alter Vmis11 = -7.663689e-05
+alter @m11[w] = 4.937485e-06
+alter Vpmis11 = 2.453070e-03
+alter Vmmis11 = 9.888608e-04
+alter Vtmis11 = -3.094149e-04
+alter Vmis12 = 4.631294e-03
+alter @m12[w] = 5.023047e-06
+alter Vpmis12 = 2.436528e-03
+alter Vmmis12 = -9.848693e-04
+alter Vtmis12 = -5.602289e-05
+alter Vmis13 = -2.753753e-03
+alter @m13[w] = 5.005836e-06
+alter Vpmis13 = -3.120628e-03
+alter Vmmis13 = 1.341877e-04
+alter Vtmis13 = -3.509810e-04
+alter Vmis14 = 1.502107e-03
+alter @m14[w] = 5.005260e-06
+alter Vpmis14 = 1.135943e-03
+alter Vmmis14 = 3.271320e-03
+alter Vtmis14 = 9.813025e-04
+alter Vmis15 = 3.038456e-03
+alter @m15[w] = 4.993645e-06
+alter Vpmis15 = 1.797096e-03
+alter Vmmis15 = 1.035312e-03
+alter Vtmis15 = 1.320638e-04
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "18 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+alter Vmis0 = 1.272633e-03
+alter @m0[w] = 4.990735e-06
+alter Vpmis0 = 1.673940e-03
+alter Vmmis0 = -3.534821e-03
+alter Vtmis0 = -5.256214e-05
+alter Vmis1 = -1.708454e-03
+alter @m1[w] = 4.982045e-06
+alter Vpmis1 = 1.942390e-03
+alter Vmmis1 = 8.269845e-04
+alter Vtmis1 = 7.125188e-05
+alter Vmis2 = -1.054635e-03
+alter @m2[w] = 5.017361e-06
+alter Vpmis2 = -7.781846e-04
+alter Vmmis2 = 7.129678e-04
+alter Vtmis2 = 6.825748e-04
+alter Vmis3 = -3.580170e-03
+alter @m3[w] = 4.992798e-06
+alter Vpmis3 = 1.087784e-03
+alter Vmmis3 = -3.429950e-03
+alter Vtmis3 = 5.442460e-04
+alter Vmis4 = -9.187957e-04
+alter @m4[w] = 5.007923e-06
+alter Vpmis4 = -2.944307e-03
+alter Vmmis4 = 3.820087e-05
+alter Vtmis4 = -7.598280e-04
+alter Vmis5 = -8.346909e-05
+alter @m5[w] = 5.017297e-06
+alter Vpmis5 = 2.104438e-03
+alter Vmmis5 = -1.198026e-03
+alter Vtmis5 = -8.309174e-04
+alter Vmis6 = 5.655383e-04
+alter @m6[w] = 4.997662e-06
+alter Vpmis6 = 1.025437e-03
+alter Vmmis6 = 2.472873e-03
+alter Vtmis6 = -5.247621e-04
+alter Vmis7 = 1.646684e-04
+alter @m7[w] = 4.983703e-06
+alter Vpmis7 = -1.771029e-03
+alter Vmmis7 = 1.570022e-03
+alter Vtmis7 = -6.050564e-04
+alter Vmis8 = -3.342637e-04
+alter @m8[w] = 4.975570e-06
+alter Vpmis8 = -2.698198e-03
+alter Vmmis8 = -9.309519e-05
+alter Vtmis8 = -2.358722e-03
+alter Vmis9 = 1.635370e-03
+alter @m9[w] = 4.928964e-06
+alter Vpmis9 = -5.177523e-04
+alter Vmmis9 = 6.208756e-04
+alter Vtmis9 = -2.370068e-04
+alter Vmis10 = 2.573732e-05
+alter @m10[w] = 5.031065e-06
+alter Vpmis10 = 9.759217e-04
+alter Vmmis10 = -2.669274e-03
+alter Vtmis10 = -1.706643e-03
+alter Vmis11 = 8.708302e-04
+alter @m11[w] = 4.957095e-06
+alter Vpmis11 = 2.147515e-03
+alter Vmmis11 = -1.461638e-03
+alter Vtmis11 = 1.009827e-04
+alter Vmis12 = -2.598960e-04
+alter @m12[w] = 5.046180e-06
+alter Vpmis12 = 1.523561e-03
+alter Vmmis12 = -1.992913e-03
+alter Vtmis12 = 9.102098e-04
+alter Vmis13 = -1.279149e-03
+alter @m13[w] = 5.016890e-06
+alter Vpmis13 = 2.091755e-03
+alter Vmmis13 = 9.918837e-04
+alter Vtmis13 = -7.251750e-04
+alter Vmis14 = 1.450103e-03
+alter @m14[w] = 4.996622e-06
+alter Vpmis14 = 1.055120e-03
+alter Vmmis14 = 9.992846e-04
+alter Vtmis14 = -1.480600e-04
+alter Vmis15 = -5.471786e-04
+alter @m15[w] = 4.985047e-06
+alter Vpmis15 = 4.152769e-04
+alter Vmmis15 = -1.937066e-03
+alter Vtmis15 = -1.031686e-03
+tran 250n 60u
+let isum = i(Vam0) + i(Vam1) + i(Vam2) + i(Vam3) + i(Vam4) + i(Vam5) + i(Vam6) + i(Vam7) + i(Vam8) + i(Vam9) + i(Vam10) + i(Vam11) + i(Vam12) + i(Vam13) + i(Vam14) + i(Vam15)
+let p_sup = -3.3 * i(Vsup)
+let p_clk = 3.3 * (abs(i(Vphi_az)) + abs(i(Vphi_ev)) + abs(i(Vphi_cmp)))
+let p_imc = 0.65 * abs(i(Vcm_src))
+meas tran e_sup integ p_sup from=0u to=60u
+meas tran e_clk integ p_clk from=0u to=60u
+meas tran e_imc integ p_imc from=0u to=60u
+let e_sup_pj = e_sup * 1e12
+let e_clk_pj = e_clk * 1e12
+let e_imc_pj = e_imc * 1e12
+let vptat_mv_vec = v(vptat) * 1e3
+meas tran vptat_mv find vptat_mv_vec at=55u
+meas tran wake find v(wake_cpu) at=55u
+let vp0 = i(Vam0) / isum
+meas tran p0 find vp0 at=55u
+meas tran f0 find v(flag0) at=55u
+let vp1 = i(Vam1) / isum
+meas tran p1 find vp1 at=55u
+meas tran f1 find v(flag1) at=55u
+let vp2 = i(Vam2) / isum
+meas tran p2 find vp2 at=55u
+meas tran f2 find v(flag2) at=55u
+let vp3 = i(Vam3) / isum
+meas tran p3 find vp3 at=55u
+meas tran f3 find v(flag3) at=55u
+let vp4 = i(Vam4) / isum
+meas tran p4 find vp4 at=55u
+meas tran f4 find v(flag4) at=55u
+let vp5 = i(Vam5) / isum
+meas tran p5 find vp5 at=55u
+meas tran f5 find v(flag5) at=55u
+let vp6 = i(Vam6) / isum
+meas tran p6 find vp6 at=55u
+meas tran f6 find v(flag6) at=55u
+let vp7 = i(Vam7) / isum
+meas tran p7 find vp7 at=55u
+meas tran f7 find v(flag7) at=55u
+let vp8 = i(Vam8) / isum
+meas tran p8 find vp8 at=55u
+meas tran f8 find v(flag8) at=55u
+let vp9 = i(Vam9) / isum
+meas tran p9 find vp9 at=55u
+meas tran f9 find v(flag9) at=55u
+let vp10 = i(Vam10) / isum
+meas tran p10 find vp10 at=55u
+meas tran f10 find v(flag10) at=55u
+let vp11 = i(Vam11) / isum
+meas tran p11 find vp11 at=55u
+meas tran f11 find v(flag11) at=55u
+let vp12 = i(Vam12) / isum
+meas tran p12 find vp12 at=55u
+meas tran f12 find v(flag12) at=55u
+let vp13 = i(Vam13) / isum
+meas tran p13 find vp13 at=55u
+meas tran f13 find v(flag13) at=55u
+let vp14 = i(Vam14) / isum
+meas tran p14 find vp14 at=55u
+meas tran f14 find v(flag14) at=55u
+let vp15 = i(Vam15) / isum
+meas tran p15 find vp15 at=55u
+meas tran f15 find v(flag15) at=55u
+echo "19 $&p0 $&p1 $&p2 $&p3 $&p4 $&p5 $&p6 $&p7 $&p8 $&p9 $&p10 $&p11 $&p12 $&p13 $&p14 $&p15 $&f0 $&f1 $&f2 $&f3 $&f4 $&f5 $&f6 $&f7 $&f8 $&f9 $&f10 $&f11 $&f12 $&f13 $&f14 $&f15 $&wake $&e_sup_pj $&e_clk_pj $&e_imc_pj $&vptat_mv" >> /home/sachmeet/Documents/Kartar/Opportunities/eml-chip/build/analog/imc_softmax16_macro/macro_wake_tt_27C_3v3.dat
+quit
+.endc
+.end
